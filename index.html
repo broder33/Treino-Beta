@@ -1436,7 +1436,7 @@ if (window.supabase) window._supabaseCreateClient = window.supabase.createClient
   <div class="header-brand">
     <div class="logo">TREINO</div>
     <div class="header-meta">
-      <span class="header-version">v0.9.2.36</span>
+      <span class="header-version">v0.9.2.37</span>
       <span id="dbStamp" title="Última atualização dos dados">⟳ —</span>
     </div>
   </div>
@@ -2109,8 +2109,8 @@ function fetchExNotes(exId, exName) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-api-key': getApiKey(), 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
     body: JSON.stringify({
-      model: 'claude-sonnet-4-5',
-      max_tokens: 600,
+      model: _modelo('rapido'),
+      max_tokens: 2000,
       system: 'Você é um personal trainer especializado. ' + buildPerfilTexto(),
       messages: [{ role: 'user', content: prompt }]
     })
@@ -3242,6 +3242,36 @@ function getApiKey() {
   return localStorage.getItem('anthropic_api_key') || '';
 }
 
+// ═══ MODELOS DA API (v0.9.2.37) ═══
+// O `claude-sonnet-4-5` foi aposentado pela Anthropic em 30/11/2026 e estava escrito em 14
+// lugares: todas as funcoes de IA passaram a receber 404, e o app mostrava so mensagens
+// genericas ("Não consegui interpretar..."). Agora o modelo vem de um lugar so, por TAREFA:
+//   rapido  - decisoes curtas e frequentes: avaliar, nomes, duplicatas, explicacoes
+//   analise - o que escolhe exercicio e carga ou conversa: projecao, chats, orientacoes
+// Quando um modelo for aposentado, a troca e aqui e em nenhum outro lugar.
+var MODELO_RAPIDO = 'claude-sonnet-5-5';
+var MODELO_ANALISE = 'claude-opus-5-5';
+function _modelo(tarefa) { return tarefa === 'analise' ? MODELO_ANALISE : MODELO_RAPIDO; }
+
+// Os modelos 5.x podem raciocinar antes de responder, e o raciocinio vem como um bloco proprio
+// ANTES do texto: content = [thinking, text]. Ler content[0].text pegava o bloco de raciocinio,
+// que nao tem .text, e a resposta parecia vazia. O texto e lido pelo TIPO do bloco.
+// O raciocinio tambem consome o teto de max_tokens — por isso os tetos foram ampliados.
+function _textoResposta(data) {
+  return (data && Array.isArray(data.content) ? data.content : [])
+    .filter(function(b) { return b && b.type === 'text'; })
+    .map(function(b) { return b.text || ''; }).join('');
+}
+
+// Motivo legivel quando nao veio resposta util: erro da API (modelo aposentado, chave, limite
+// de uso) ou resposta cortada pelo teto de tokens.
+function _motivoFalhaAPI(data) {
+  if (!data) return 'sem resposta da API';
+  if (data.error) return (data.error.type ? data.error.type + ': ' : '') + (data.error.message || 'erro da API');
+  if (data.stop_reason === 'max_tokens') return 'resposta cortada pelo limite de tokens';
+  return null;
+}
+
 function saveApiKey(key) {
   localStorage.setItem('anthropic_api_key', key.trim());
   toast('Chave de API salva ✓');
@@ -4333,7 +4363,7 @@ async function chamarAPIComTools(systemPrompt, messages, chatNotifyFn, maxTokens
       var response = await fetch('https://api.anthropic.com/v1/messages', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-api-key': getApiKey(), 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
-        body: JSON.stringify({ model: 'claude-sonnet-4-5', max_tokens: maxTokens, system: systemPrompt, messages: currentMessages })
+        body: JSON.stringify({ model: _modelo('analise'), max_tokens: maxTokens, system: systemPrompt, messages: currentMessages })
       });
       if (!response.ok) {
         var errText = await response.text().catch(function() { return ''; });
@@ -5316,11 +5346,11 @@ async function avaliarProximoTreino() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': getApiKey(),
                  'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
-      body: JSON.stringify({ model: 'claude-sonnet-4-5', max_tokens: 400,
+      body: JSON.stringify({ model: _modelo('rapido'), max_tokens: 2000,
                              system: getPLANO_SYSTEM(), messages: [{ role: 'user', content: msg }] })
     });
     var data = await resp.json();
-    var txt = (data.content && data.content[0] && data.content[0].text) || '';
+    var txt = _textoResposta(data) || '';
     var lim = txt.replace(/```json|```/g, '').trim();
     var obj = null;
     try { obj = JSON.parse(lim); } catch (e) {
@@ -5328,7 +5358,7 @@ async function avaliarProximoTreino() {
       if (m) { try { obj = JSON.parse(m[0]); } catch (e2) {} }
     }
     var pt = obj && obj.proximoTreino;
-    if (!pt || !pt.serie) { toast('Não consegui interpretar a avaliação'); return; }
+    if (!pt || !pt.serie) { toast(_motivoFalhaAPI(data) ? 'Falha na IA: ' + _motivoFalhaAPI(data) : 'Não consegui interpretar a avaliação'); return; }
     var alvo = series.find(function(x) { return x.label === String(pt.serie).toUpperCase(); });
     if (!alvo) { toast('Série sugerida não existe: ' + pt.serie); return; }
     _confirmarSugestao(alvo, pt.motivo || '');
@@ -5659,7 +5689,7 @@ async function ajustarProjecaoChat() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': getApiKey(),
                  'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
-      body: JSON.stringify({ model: 'claude-sonnet-4-5', max_tokens: 2000,
+      body: JSON.stringify({ model: _modelo('analise'), max_tokens: 8000,
                              system: getPLANO_SYSTEM(), messages: messages })
     });
     var data = await resp.json();
@@ -6912,11 +6942,11 @@ async function projetarTreino() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': getApiKey(),
                  'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
-      body: JSON.stringify({ model: 'claude-sonnet-4-5', max_tokens: 1500,
+      body: JSON.stringify({ model: _modelo('analise'), max_tokens: 8000,
                              system: getPLANO_SYSTEM(), messages: [{ role: 'user', content: msg }] })
     });
     var data = await resp.json();
-    var txt = (data.content && data.content[0] && data.content[0].text) || '';
+    var txt = _textoResposta(data) || '';
     var lim = txt.replace(/```json|```/g, '').trim();
     var obj = null;
     try { obj = JSON.parse(lim); } catch (e) {
@@ -6924,7 +6954,7 @@ async function projetarTreino() {
       if (m) { try { obj = JSON.parse(m[0]); } catch (e2) {} }
     }
     var tp = obj && obj.treinoProjetado;
-    if (!tp || !tp.exercicios || !tp.exercicios.length) { toast('Não consegui interpretar a projeção'); return; }
+    if (!tp || !tp.exercicios || !tp.exercicios.length) { toast(_motivoFalhaAPI(data) ? 'Falha na IA: ' + _motivoFalhaAPI(data) : 'Não consegui interpretar a projeção'); return; }
 
     // Guarda so o que casa com a Biblioteca. Exercicio inventado pelo modelo nao entra: o
     // registro grava o que existe na serie, e um nome solto viraria carga orfa.
@@ -7393,12 +7423,12 @@ async function enviarMensagemPlanoSilencioso(prompt) {
     const response = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': getApiKey(), 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
-      body: JSON.stringify({ model: 'claude-sonnet-4-5', max_tokens: 1000, system: getPLANO_SYSTEM(), messages: messages })
+      body: JSON.stringify({ model: _modelo('analise'), max_tokens: 4000, system: getPLANO_SYSTEM(), messages: messages })
     });
     const data = await response.json();
     removePlanoChatTyping();
     if (btn) btn.disabled = false;
-    const text = data.content && data.content[0] && data.content[0].text || '';
+    const text = _textoResposta(data) || '';
     // Process as duplicata response
     processarRespostaDuplicatas(text);
     _pendingDuplicataCheck = false;
@@ -8539,7 +8569,7 @@ async function enviarChatInlineDia(dayKey, diaNome, semana) {
   }
 
   try {
-    var result = await chamarAPIComTools(systemDia, chatInlineHistory[dayKey], notifyDia, 1000, 'inline-send-' + dayKey);
+    var result = await chamarAPIComTools(systemDia, chatInlineHistory[dayKey], notifyDia, 4000, 'inline-send-' + dayKey);
     if (result.aborted) {
       var t = document.getElementById('typing-inline-' + dayKey);
       if (t) t.remove();
@@ -8647,7 +8677,7 @@ async function enviarChatInline(dayKey, serieLabel) {
   }
 
   try {
-    var result = await chamarAPIComTools(systemInline, chatInlineHistory[dayKey], notifyInline, 3000, 'inline-send-' + dayKey);
+    var result = await chamarAPIComTools(systemInline, chatInlineHistory[dayKey], notifyInline, 8000, 'inline-send-' + dayKey);
     if (result.aborted) {
       var t = document.getElementById('typing-inline-' + dayKey);
       if (t) t.remove();
@@ -8818,8 +8848,8 @@ function expandirDia(semana, dia, serieLabel, knownDayKey) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-api-key': getApiKey(), 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
     body: JSON.stringify({
-      model: 'claude-sonnet-4-5',
-      max_tokens: 3000,
+      model: _modelo('analise'),
+      max_tokens: 8000,
       system: expansionSystem,
       messages: [{ role: 'user', content: prompt1 }]
     })
@@ -8873,8 +8903,8 @@ function expandirDia(semana, dia, serieLabel, knownDayKey) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': getApiKey(), 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
       body: JSON.stringify({
-        model: 'claude-sonnet-4-5',
-        max_tokens: 3000,
+        model: _modelo('analise'),
+        max_tokens: 8000,
         system: expansionSystem,
         messages: [{ role: 'user', content: prompt2 }]
       })
@@ -17204,13 +17234,13 @@ function verificarDuplicatasHistoricoCompleto() {
         'anthropic-dangerous-direct-browser-access': 'true'
       },
       body: JSON.stringify({
-        model: 'claude-sonnet-4-5',
-        max_tokens: 2000,
+        model: _modelo('rapido'),
+        max_tokens: 4000,
         messages: [{ role: 'user', content: prompt }]
       })
     }).then(function(r) { return r.json(); }).then(function(data) {
-      var text = data.content && data.content[0] && data.content[0].text;
-      if (!text) { toast('Erro ao verificar duplicatas.'); return; }
+      var text = _textoResposta(data);
+      if (!text) { toast('Erro ao verificar duplicatas' + (_motivoFalhaAPI(data) ? ': ' + _motivoFalhaAPI(data) : '.')); return; }
       try {
         var parsed = JSON.parse(text.replace(/```json|```/g, '').trim());
         if (parsed.pares && parsed.pares.length > 0) {
@@ -17316,12 +17346,12 @@ function verificarDuplicatasComIA(exerciciosNovos) {
         'anthropic-dangerous-direct-browser-access': 'true'
       },
       body: JSON.stringify({
-        model: 'claude-sonnet-4-5',
-        max_tokens: 2000,
+        model: _modelo('rapido'),
+        max_tokens: 4000,
         messages: [{ role: 'user', content: prompt }]
       })
     }).then(function(r) { return r.json(); }).then(function(data) {
-      var text = data.content && data.content[0] && data.content[0].text;
+      var text = _textoResposta(data);
       if (text) processarRespostaDuplicatas(text);
     }).catch(function() {});
   } else {
@@ -17458,9 +17488,9 @@ function consultarIAParaDuplicata(globalIdx) {
     fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
-      body: JSON.stringify({ model: 'claude-sonnet-4-5', max_tokens: 150, messages: [{ role: 'user', content: prompt }] })
+      body: JSON.stringify({ model: _modelo('rapido'), max_tokens: 1500, messages: [{ role: 'user', content: prompt }] })
     }).then(function(r) { return r.json(); }).then(function(data) {
-      var text = data.content && data.content[0] && data.content[0].text || '';
+      var text = _textoResposta(data) || '';
       handleResponse(text);
     }).catch(function() {
       toast('Erro de conexão.'); if (btn) { btn.textContent = '↩ IA'; btn.disabled = false; }
@@ -17481,10 +17511,10 @@ function enviarMensagemPlanoSilenciosoComCallback(prompt, callback) {
   fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-api-key': getApiKey(), 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
-    body: JSON.stringify({ model: 'claude-sonnet-4-5', max_tokens: 150, system: getPLANO_SYSTEM(), messages: [{ role: 'user', content: prompt }] })
+    body: JSON.stringify({ model: _modelo('rapido'), max_tokens: 1500, system: getPLANO_SYSTEM(), messages: [{ role: 'user', content: prompt }] })
   }).then(function(r) { return r.json(); }).then(function(data) {
     removePlanoChatTyping();
-    var text = data.content && data.content[0] && data.content[0].text || '';
+    var text = _textoResposta(data) || '';
     callback(text);
   }).catch(function() {
     removePlanoChatTyping();
@@ -17691,9 +17721,9 @@ function aplicarDuplicatasSelecionadas(inicio, fim) {
       fetch('https://api.anthropic.com/v1/messages', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
-        body: JSON.stringify({ model: 'claude-sonnet-4-5', max_tokens: 100, messages: [{ role: 'user', content: prompt }] })
+        body: JSON.stringify({ model: _modelo('rapido'), max_tokens: 1500, messages: [{ role: 'user', content: prompt }] })
       }).then(function(r) { return r.json(); }).then(function(data) {
-        var text = data.content && data.content[0] && data.content[0].text;
+        var text = _textoResposta(data);
         try {
           var parsed = JSON.parse(text.replace(/```json|```/g, '').trim());
           if (parsed.mesmo && parsed.nomeOficial) {
@@ -18226,8 +18256,8 @@ async function renameWithAI(serieId, exId) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': getApiKey(), 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
       body: JSON.stringify({
-        model: 'claude-sonnet-4-5',
-        max_tokens: 100,
+        model: _modelo('rapido'),
+        max_tokens: 1500,
         messages: [{
           role: 'user',
           content: `Você é um especialista em musculação e anatomia. Preciso do nome técnico correto em português brasileiro para um exercício de academia.
