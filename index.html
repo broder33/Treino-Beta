@@ -1436,7 +1436,7 @@ if (window.supabase) window._supabaseCreateClient = window.supabase.createClient
   <div class="header-brand">
     <div class="logo">TREINO</div>
     <div class="header-meta">
-      <span class="header-version">v0.9.2.41</span>
+      <span class="header-version">v0.9.2.42</span>
       <span id="dbStamp" title="Última atualização dos dados">⟳ —</span>
     </div>
   </div>
@@ -1650,11 +1650,6 @@ if (window.supabase) window._supabaseCreateClient = window.supabase.createClient
 <!-- History -->
 <div class="view" id="view-history">
   <div class="history-list" id="history-list"></div>
-</div>
-
-<!-- CICLOS -->
-<div class="view" id="view-ciclos">
-  <div id="ciclos-container" style="padding:0 0 40px"></div>
 </div>
 
 <!-- BIKE -->
@@ -2538,230 +2533,6 @@ function _histBtn(mode, label, active) {
 }
 
 // ─────────────────────────── CICLOS ───────────────────────────
-
-function encerrarCiclo() {
-  // Depois da migração o modelo de ciclos não existe mais. Deixar este fluxo vivo permitiria
-  // RECRIAR state.ciclos e re-arquivar o histórico — desfazendo a migração por acidente,
-  // silenciosamente, com o dado voltando a se partir em pedaços.
-  if (state._migracaoContinuoV1) {
-    openModal('CICLOS FORAM ELIMINADOS', [{ label:
-      'O app usa histórico contínuo: não há mais ciclos para encerrar. O histórico segue ' +
-      'acumulando sem cortes.', key:'_', type:'hidden' }], null);
-    return;
-  }
-  if (!state.plano) { toast('Nenhum plano ativo.'); return; }
-
-  openModal('ENCERRAR CICLO', [
-    { label: 'Nome do ciclo (opcional)', key: 'nome', type: 'text', placeholder: 'Ex: Ciclo Hipertrofia Ago/25' }
-  ], function(data) {
-    pushUndo('Encerrar ciclo');
-
-    // Determine date range from history entries in this plan
-    var dataInicio = state.plano.dataInicio || null;
-    var dataFim = new Date().toISOString();
-
-    // Collect gym history entries that belong to this plan period
-    var histGym = state.history.slice(); // full current history
-    var histBike = (state.bikeHistory || []).slice();
-
-    var numeroCiclo = (state.ciclos ? state.ciclos.length : 0) + 1;
-    var nome = (data.nome && data.nome.trim()) || ('Ciclo ' + numeroCiclo);
-
-    var cicloArquivado = {
-      id: uid(),
-      numero: numeroCiclo,
-      nome: nome,
-      dataInicio: dataInicio,
-      dataFim: dataFim,
-      plano: JSON.parse(JSON.stringify(state.plano)),
-      history: histGym,
-      bikeHistory: histBike,
-      series: JSON.parse(JSON.stringify(state.series)) // snapshot da biblioteca
-    };
-
-    if (!state.ciclos) state.ciclos = [];
-    state.ciclos.unshift(cicloArquivado); // mais recente primeiro
-
-    // Clear current plan and history — fresh start
-    state.plano = null;
-    state.planoRascunho = null;
-    state.planoChatHistory = [];
-    state.history = [];
-    state.bikeHistory = [];
-
-    saveState(false, false);
-    planoChatHistory = [];
-    render();
-    switchTab('ia');
-
-    // Pre-load chat with cycle analysis context
-    setTimeout(function() {
-      _iniciarChatNovoCiclo(cicloArquivado);
-    }, 300);
-
-    toast('Ciclo ' + nome + ' arquivado ✓');
-  });
-}
-
-function _iniciarChatNovoCiclo(ciclo) {
-  var chat = document.getElementById('plano-chat');
-  if (!chat) return;
-
-  var totalGym = ciclo.history.length;
-  var totalBike = ciclo.bikeHistory.length;
-  var semanas = ciclo.plano && ciclo.plano.semanas ? ciclo.plano.semanas.length : '?';
-
-  var msgBoasVindas = '✓ Ciclo "' + ciclo.nome + '" encerrado.\n\n' +
-    semanas + ' semanas · ' + totalGym + ' treinos de musculação · ' + totalBike + ' rides\n\n' +
-    'Posso analisar o ciclo completo e gerar uma proposta para o próximo. Quando quiser, me diga: "Gere o próximo ciclo" ou "Analise o ciclo anterior".';
-
-  // Clear welcome message and show cycle context
-  chat.innerHTML = '';
-  addPlanoChatMsg('system', msgBoasVindas);
-  planoChatHistory = [];
-  state.planoChatHistory = [];
-}
-
-function renderCiclos() {
-  var container = document.getElementById('ciclos-container');
-  if (!container) return;
-
-  var ciclos = state.ciclos || [];
-
-  // ── Header ──
-  var html = '<div style="padding:20px 24px 12px;display:flex;align-items:center;justify-content:space-between">';
-  html += '<div style="font-family:Bebas Neue,sans-serif;font-size:22px;letter-spacing:1px">CICLOS</div>';
-  if (state.plano) {
-    if (!state._migracaoContinuoV1) {
-      html += '<button class="btn" onclick="encerrarCiclo()" style="font-size:11px">⊠ ENCERRAR CICLO ATUAL</button>';
-    }
-  }
-  html += '</div>';
-
-  if (!ciclos.length) {
-    html += '<div style="padding:24px;color:var(--muted);font-family:DM Mono,monospace;font-size:12px">Nenhum ciclo arquivado ainda.<br><br>Ao encerrar o ciclo atual, ele aparecerá aqui.</div>';
-    container.innerHTML = html;
-    return;
-  }
-
-  // ── Filtro de visualização ──
-  var viewMode = container._viewMode || 'ciclo-0';
-  html += '<div style="display:flex;gap:6px;padding:0 24px 16px;flex-wrap:wrap">';
-  html += '<button onclick="setCiclosView(\'acumulado\')" style="font-family:DM Mono,monospace;font-size:10px;padding:4px 12px;border-radius:4px;cursor:pointer;' + (viewMode === 'acumulado' ? 'background:var(--accent);color:#000;border:none' : 'background:none;border:1px solid var(--border);color:var(--muted)') + '">TODOS</button>';
-  ciclos.forEach(function(c, i) {
-    var ativo = viewMode === 'ciclo-' + i;
-    html += '<button onclick="setCiclosView(\'ciclo-' + i + '\')" style="font-family:DM Mono,monospace;font-size:10px;padding:4px 12px;border-radius:4px;cursor:pointer;' + (ativo ? 'background:var(--accent);color:#000;border:none' : 'background:none;border:1px solid var(--border);color:var(--muted)') + '">' + escHtml(c.nome) + '</button>';
-  });
-  html += '</div>';
-
-  // ── Conteúdo ──
-  var gymItems = [], bikeItems = [];
-
-  if (viewMode === 'acumulado') {
-    ciclos.forEach(function(c) {
-      (c.history || []).forEach(function(h) { gymItems.push({ _data: h, _ciclo: c.nome }); });
-      (c.bikeHistory || []).forEach(function(b) { bikeItems.push({ _data: b, _ciclo: c.nome }); });
-    });
-  } else {
-    var idx = parseInt(viewMode.replace('ciclo-', ''));
-    var c = ciclos[idx];
-    if (c) {
-      // Ciclo info card
-      var di = c.dataInicio ? new Date(c.dataInicio).toLocaleDateString('pt-BR', {day:'2-digit',month:'2-digit',year:'2-digit'}) : '?';
-      var df = c.dataFim ? new Date(c.dataFim).toLocaleDateString('pt-BR', {day:'2-digit',month:'2-digit',year:'2-digit'}) : '?';
-      var semanas = c.plano && c.plano.semanas ? c.plano.semanas.length : '?';
-      html += '<div style="margin:0 24px 16px;background:var(--surface2);border-radius:8px;padding:14px 16px;border:1px solid var(--border)">';
-      html += '<div style="font-family:Bebas Neue,sans-serif;font-size:16px;letter-spacing:1px;margin-bottom:8px">' + escHtml(c.nome) + '</div>';
-      html += '<div style="display:flex;gap:20px;flex-wrap:wrap">';
-      html += '<div style="font-family:DM Mono,monospace;font-size:11px"><span style="color:var(--muted)">PERÍODO </span><span style="color:var(--text)">' + di + ' → ' + df + '</span></div>';
-      html += '<div style="font-family:DM Mono,monospace;font-size:11px"><span style="color:var(--muted)">SEMANAS </span><span style="color:var(--text)">' + semanas + '</span></div>';
-      html += '<div style="font-family:DM Mono,monospace;font-size:11px"><span style="color:var(--muted)">MUSCULAÇÃO </span><span style="color:var(--accent)">' + (c.history||[]).length + '</span></div>';
-      html += '<div style="font-family:DM Mono,monospace;font-size:11px"><span style="color:var(--muted)">RIDES </span><span style="color:var(--bike-chuva)">' + (c.bikeHistory||[]).length + '</span></div>';
-      html += '</div>';
-      html += '<div style="margin-top:10px;display:flex;gap:8px">';
-      html += '<button class="btn" onclick="analisarCicloNoChat(' + idx + ')" style="font-size:10px">⬡ ANALISAR COM IA</button>';
-      html += '</div>';
-      html += '</div>';
-
-      (c.history || []).forEach(function(h) { gymItems.push({ _data: h, _ciclo: c.nome }); });
-      (c.bikeHistory || []).forEach(function(b) { bikeItems.push({ _data: b, _ciclo: c.nome }); });
-    }
-  }
-
-  // ── Timeline unificada ──
-  var allItems = gymItems.map(function(x) { return { _type: 'gym', _date: new Date(x._data.date), _data: x._data, _ciclo: x._ciclo }; })
-    .concat(bikeItems.map(function(x) { return { _type: 'bike', _date: new Date(x._data.date), _data: x._data, _ciclo: x._ciclo }; }))
-    .sort(function(a, b) { return b._date - a._date; });
-
-  if (!allItems.length) {
-    html += '<div style="padding:24px;color:var(--muted);font-family:DM Mono,monospace;font-size:12px">Nenhum treino registrado neste ciclo.</div>';
-  } else {
-    html += '<div style="padding:0 24px">';
-    allItems.forEach(function(entry) {
-      if (entry._type === 'bike') {
-        var b = entry._data;
-        var bd = entry._date;
-        var dataFmt = bd.toLocaleDateString('pt-BR', {day:'2-digit',month:'2-digit',year:'2-digit'});
-        var diaSem = bd.toLocaleDateString('pt-BR', {weekday:'long'});
-        diaSem = diaSem.charAt(0).toUpperCase() + diaSem.slice(1);
-        var meta = [b.distancia ? b.distancia+'km' : '', b.tempoMov ? b.tempoMov+' mov.' : '', b.velocidade ? b.velocidade+' méd.' : '', b.elevacao ? b.elevacao+'m elev.' : '', b.kcal ? b.kcal+'kcal' : '', b.bpmMedio ? b.bpmMedio+'bpm' : '', b.tempMedia ? b.tempMedia+'\u00b0C' : ''].filter(Boolean).join(' · ');
-        html += '<div class="history-card" style="flex-direction:column;align-items:stretch;border-color:rgba(91,143,255,.35);margin-bottom:8px">';
-        html += '<div style="display:flex;align-items:baseline;gap:10px;margin-bottom:2px">';
-        html += '<div class="history-serie" style="color:var(--bike-chuva)">&#128690; ' + escHtml(b.foco||'Ride') + '</div>';
-        html += '<div style="font-family:DM Mono,monospace;font-size:11px;color:var(--accent2)">' + dataFmt + '</div>';
-        html += '<div style="font-family:DM Mono,monospace;font-size:11px;color:var(--muted)">' + diaSem + '</div>';
-        if (viewMode === 'acumulado') html += '<div style="font-family:DM Mono,monospace;font-size:10px;color:var(--muted);margin-left:auto">' + escHtml(entry._ciclo) + '</div>';
-        html += '</div>';
-        if (meta) html += '<div class="history-date">' + escHtml(meta) + '</div>';
-        html += '</div>';
-      } else {
-        var h = entry._data;
-        var hd = entry._date;
-        var dataFormatada = hd.toLocaleDateString('pt-BR', {day:'2-digit',month:'2-digit',year:'2-digit'});
-        var diaSemana = hd.toLocaleDateString('pt-BR', {weekday:'long'});
-        diaSemana = diaSemana.charAt(0).toUpperCase() + diaSemana.slice(1);
-        var exCount = h.exercises ? h.exercises.length : 0;
-        var exId = 'ciclo-hist-ex-' + h.id;
-        var exHTML = '';
-        if (h.exercises && h.exercises.length) {
-          var rows = h.exercises.map(function(ex) {
-            var statusColor = ex.status === 'done' ? 'var(--done)' : ex.status === 'skipped' ? 'var(--danger)' : 'var(--muted)';
-            var statusDot = ex.status === 'done' ? '●' : ex.status === 'skipped' ? '✕' : '○';
-            return '<div style="display:flex;align-items:baseline;gap:8px;padding:3px 0;border-bottom:1px solid rgba(255,255,255,.04)">' +
-              '<span style="color:' + statusColor + ';font-size:10px;width:12px;flex-shrink:0">' + statusDot + '</span>' +
-              '<span style="flex:1;font-size:12px;color:var(--text)">' + escHtml(ex.name||'') + '</span>' +
-              '<span style="font-family:DM Mono,monospace;font-size:11px;color:var(--accent)">' + escHtml(ex.sets||'') + '</span>' +
-              '<span style="font-family:DM Mono,monospace;font-size:11px;color:var(--accent2);min-width:80px;text-align:right">' + escHtml(ex.weight||'') + '</span>' +
-              '</div>';
-          }).join('');
-          exHTML = '<div id="' + exId + '" style="display:none;margin-top:8px;padding-top:8px;border-top:1px solid var(--border)">' + rows + '</div>';
-        }
-        html += '<div class="history-card" style="flex-direction:column;align-items:stretch;margin-bottom:8px">';
-        html += '<div style="display:flex;justify-content:space-between;align-items:center">';
-        html += '<div style="cursor:' + (exCount ? 'pointer' : 'default') + '" onclick="' + (exCount ? 'toggleHistoryEx(\'' + h.id + '\')' : '') + '">';
-        html += '<div style="display:flex;align-items:baseline;gap:10px">';
-        html += '<div class="history-serie">' + escHtml(h.serieLabel) + ' — ' + escHtml(h.serieName) + '</div>';
-        html += '<div style="font-family:DM Mono,monospace;font-size:11px;color:var(--accent2)">' + dataFormatada + '</div>';
-        html += '<div style="font-family:DM Mono,monospace;font-size:11px;color:var(--muted)">' + diaSemana + '</div>';
-        if (viewMode === 'acumulado') html += '<div style="font-family:DM Mono,monospace;font-size:10px;color:var(--muted);margin-left:8px">' + escHtml(entry._ciclo) + '</div>';
-        html += '</div>';
-        html += '<div class="history-date">' + escHtml(h.variant||'') + (exCount ? ' · ver exercícios' : '') + '</div>';
-        html += '</div>';
-        html += '<span class="history-badge">' + h.done + '/' + h.total + '</span>';
-        html += '</div>' + exHTML + '</div>';
-      }
-    });
-    html += '</div>';
-  }
-
-  container.innerHTML = html;
-  container._viewMode = viewMode;
-}
-
-function setCiclosView(mode) {
-  var container = document.getElementById('ciclos-container');
-  if (container) { container._viewMode = mode; renderCiclos(); }
-}
 
 function analisarCicloNoChat(idx) {
   var ciclo = state.ciclos && state.ciclos[idx];
@@ -7342,11 +7113,6 @@ async function projetarTreino() {
   }
 }
 
-function toggleTreinoProjetado() {
-  var el = document.getElementById('treino-projetado');
-  if (el) el.style.display = el.style.display === 'none' ? 'block' : 'none';
-}
-
 // ═══ ORIENTAÇÃO DO PRÓXIMO TREINO (v0.9.1.77) ═══
 // A versao de plano pede orientacao para N dias futuros de uma vez — faz sentido quando existe
 // uma grade de datas decidida de antemao. No modelo continuo existe UM proximo treino e ele nao
@@ -9857,7 +9623,7 @@ function _bikeKmTxt(valor, kmAncora) {
 }
 
 // Melhor número disponível pro km individual de um componente "desde o dia 0" — inclui a
-// estimativa de uso anterior quando aplicável. USADO tanto pra exibição (_bikeKmDisplay)
+// estimativa de uso anterior quando aplicável. USADO tanto pra exibição
 // quanto pros cálculos de vida útil (FIXO/DINÂMICO), pra não haver inconsistência entre os
 // dois: se a tela mostra "≈X", o cálculo de troca também tem que partir de X, não do km
 // exato rastreado (que ignoraria tudo que rodou antes de virar sua).
@@ -9865,19 +9631,6 @@ function _bikeKmMelhorEstimativa(kmExato, kmAncora) {
   if (kmAncora === null || kmAncora === undefined || kmAncora !== 0) return kmExato;
   var usoAnterior = _bikeUsoAnteriorEstimado();
   return usoAnterior !== null ? Math.round((kmExato + usoAnterior) * 10) / 10 : kmExato;
-}
-
-// Versão "esperta" de _bikeKmTxt: se o componente foi instalado desde o dia 0 (ex: veio de
-// fábrica, nota fiscal), soma a estimativa de USO ANTERIOR (configurável — ver
-// _bikeUsoAnteriorEstimado) ao km exato já rastreado. Cai pro ">X" de sempre se a estimativa
-// ainda não estiver configurada/calculável.
-function _bikeKmDisplay(kmExato, dataInstalacaoISO, kmAncora) {
-  if (kmAncora === null || kmAncora === undefined || kmAncora !== 0) return String(kmExato);
-  var usoAnterior = _bikeUsoAnteriorEstimado();
-  if (usoAnterior !== null) {
-    return '≈' + _bikeKmMelhorEstimativa(kmExato, kmAncora);
-  }
-  return _bikeKmTxt(kmExato, kmAncora);
 }
 
 // Reordena por data, do mais recente para o mais antigo. `unshift` põe o registro novo na frente
