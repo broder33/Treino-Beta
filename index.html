@@ -1436,7 +1436,7 @@ if (window.supabase) window._supabaseCreateClient = window.supabase.createClient
   <div class="header-brand">
     <div class="logo">TREINO</div>
     <div class="header-meta">
-      <span class="header-version">v0.9.2.40</span>
+      <span class="header-version">v0.9.2.41</span>
       <span id="dbStamp" title="Última atualização dos dados">⟳ —</span>
     </div>
   </div>
@@ -4073,6 +4073,8 @@ function buildPerfilTexto() {
       bikeCtx = '\n- Bike neste ciclo: ' + feitos + ' ride(s) feito(s), ' + chuvas + ' cancelado(s) por chuva, ' + imprevistos + ' por imprevisto';
     }
   }
+  var pernS = _serieDePernas(), pern = pernS ? pernS.label : null;
+  var outras = _rotulosSeries(pern);
   return 'PERFIL DO ATLETA:\n' +
     '- ' + p.altura + 'cm, ' + p.peso + 'kg, ' + p.idade + ' anos. Objetivo de peso: ' + p.pesoobj + 'kg\n' +
     '- Objetivos: ' + p.objetivos + '\n' +
@@ -4089,9 +4091,13 @@ function buildPerfilTexto() {
     '- Meta: ' + (p.bikeRides || '4') + ' rides/semana, ' + (p.bikeDuracao || '1-2h') + ' cada. Z2 predominante, Z4 1x/semana.\n' +
     (p.bikeObjetivo ? '- Objetivo ciclismo: ' + p.bikeObjetivo + '\n' : '') +
     '- Timing preferido: ' + (p.bikeTiming === 'manha' ? 'manhã' : p.bikeTiming === 'noite' ? 'noite' : 'flexível (manhã ou noite)') + '.\n' +
-    '- REGRAS ABSOLUTAS: bike NUNCA em dia D (pernas). Sábado e Domingo são elegíveis para bike. Tendão patelar direito: sem sprints, cadência alta.\n' +
-    '- Bike antes da musculação: reduza intensidade da musculação. Bike após A/B/C: Z2 apenas, nunca Z4.\n' +
-    '- "D trocado por bike": usuário troca o dia D por bike — pode SUBSTITUIR (D descartado, sem relocação) ou RELOCAR (D vai para outro dia). Pode combinar com A/B/C no mesmo dia.\n' +
+    (pern
+      ? '- REGRAS ABSOLUTAS: bike NUNCA em dia ' + pern + ' (pernas). Sábado e Domingo são elegíveis para bike. Tendão patelar direito: sem sprints, cadência alta.\n'
+      : '- REGRAS ABSOLUTAS: Sábado e Domingo são elegíveis para bike. Tendão patelar direito: sem sprints, cadência alta.\n') +
+    '- Bike antes da musculação: reduza intensidade da musculação. Bike após ' + outras.join('/') + ': Z2 apenas, nunca Z4.\n' +
+    (pern
+      ? '- "' + pern + ' trocado por bike": usuário troca o dia ' + pern + ' por bike — pode SUBSTITUIR (' + pern + ' descartado, sem relocação) ou RELOCAR (' + pern + ' vai para outro dia). Pode combinar com ' + outras.join('/') + ' no mesmo dia.\n'
+      : '') +
     (p.bikeObs ? '- Obs ciclismo: ' + p.bikeObs + '\n' : '');
     // bikeCtx aparecia AQUI tambem, alem de logo acima do bloco CICLISMO: o mesmo paragrafo
     // entrava duas vezes em todo prompt. Bug do modelo de ciclos, nao da migracao.
@@ -4158,7 +4164,7 @@ ${hojeContexto}
 
 ${buildPerfilTexto()}
 ${blocoRotacao}${blocoCadencia}
-SÉRIES DISPONÍVEIS: A — Ombros, B — Costas/Bíceps, C — Peito/Tríceps, D — Pernas
+SÉRIES CADASTRADAS: ${_seriesCadastradasTexto()}
 
 ${continuo ? `IMPORTANTE — NÃO EXISTE PLANO:
 Não há plano de N dias, nem semanas, nem dias numerados. Existe uma FILA de séries e um histórico. O próximo treino é o que vier depois do último registrado, e ele não tem data — acontece quando acontecer. Periodização se expressa em relação ao histórico ("nas últimas 6 sessões de A a carga não subiu"), nunca em "Dia 12" ou "Semana 3".
@@ -4586,6 +4592,13 @@ function _limparResiduosDeCiclo() {
 // Qual série conflita com o pedal. Ciclismo carrega quadríceps, glúteo, posterior e panturrilha;
 // A/B/C (ombros, costas/bíceps, peito/tríceps) praticamente não tocam nisso. O conflito é só o
 // treino de pernas — identificado pelo NOME (o rótulo A/B/C/D é configurável e pode mudar).
+// Rótulos das séries do usuário, na ordem do cadastro (sem o Core, que é complementar). Os
+// prompts citavam "A/B/C/D" e "D — Pernas" fixos: errado para qualquer cadastro diferente.
+function _rotulosSeries(exceto) {
+  return (state.series || []).filter(function(x) { return x.id !== 'score' && x.label !== exceto; })
+    .map(function(x) { return x.label; });
+}
+
 function _serieDePernas() {
   var series = (state.series || []).filter(function(x) { return x.id !== 'score'; });
   var porNome = series.find(function(x) { return /perna|quadr|leg/i.test(x.name || ''); });
@@ -4818,7 +4831,7 @@ function _textoRotacao() {
     l.push('  - A restrição é de MESMO DIA. Pedal em outros dias NÃO impede o treino de pernas: a frequência da série de pernas na fila já foi definida pelo usuário considerando o ciclismo. Não aplique um segundo desconto por carga de ciclismo acumulada.');
     l.push('  - Com PEDAL HOJE = NÃO e a vez da fila sendo a série de pernas, recomende a série de pernas. Ciclismo recente pode ser citado no motivo como informação para a execução, NUNCA como razão para trocar de série.');
     l.push('  - NÃO proponha meio-termo (pernas leve, volume reduzido, sem excêntrico): histórico de tendão patelar direito desaconselha. Ou pernas cheio, ou pedal.');
-    l.push('  - Em dia de pedal, A/B/C são a alternativa: praticamente não tocam quadríceps, glúteo, posterior e panturrilha. Não há treino a inventar — são os que já existem.');
+    l.push('  - Em dia de pedal, ' + _rotulosSeries(p.labelPernas).join('/') + ' são a alternativa: praticamente não tocam quadríceps, glúteo, posterior e panturrilha. Não há treino a inventar — são os que já existem.');
     l.push('  - Se os adiamentos estiverem se acumulando (muitos dias sem pernas), APONTE isso e sugira abrir uma noite sem pedal. A decisão é do usuário; não a tome por ele.');
     l.push('');
     l.push('O plano de N dias está em eliminação e NÃO governa mais o que vem a seguir — quem determina o próximo treino é a rotação acima. Só trate do plano se o usuário pedir explicitamente.');
@@ -6647,7 +6660,7 @@ function _textoCore(maxSessoes, maxPontos) {
 
   if (!sessoesComCore) return '';
 
-  var linhas = ['CORE (transversal às séries A/B/C/D — avalie por FREQUÊNCIA GLOBAL, nunca por série):'];
+  var linhas = ['CORE (transversal às séries ' + _rotulosSeries().join('/') + ' — avalie por FREQUÊNCIA GLOBAL, nunca por série):'];
   linhas.push('  Sessões com core prescrito: ' + sessoesComCore +
               ' | com core realizado: ' + sessoesCoreFeito +
               ' (' + Math.round((sessoesCoreFeito / sessoesComCore) * 100) + '%)');
@@ -6820,7 +6833,8 @@ function _textoBike(maxRides, maxLista) {
 
   // Proximidade entre ride e treino de PERNAS: e o cruzamento que muda prescricao. Um ride
   // pesado na vespera de D (ou no mesmo dia) e a diferenca entre progredir e acumular fadiga.
-  var pernas = _historicoCompleto().filter(function(h) { return h.serieLabel === 'D'; }).slice(0, 5);
+  var serieP = _serieDePernas(), labP = serieP ? serieP.label : null;
+  var pernas = labP ? _historicoCompleto().filter(function(h) { return h.serieLabel === labP; }).slice(0, 5) : [];
   if (pernas.length && hist.length) {
     var cruz = [];
     pernas.forEach(function(h) {
@@ -6832,13 +6846,13 @@ function _textoBike(maxRides, maxLista) {
         var difDias = Math.round((td - tr) / DIA);
         if (difDias < 0 || difDias > 2) return;
         var quando = difDias === 0 ? 'no mesmo dia' : (difDias === 1 ? 'na véspera' : 'dois dias antes');
-        cruz.push('    D em ' + new Date(h.date).toLocaleDateString('pt-BR', {day:'2-digit',month:'2-digit'}) +
+        cruz.push('    ' + labP + ' em ' + new Date(h.date).toLocaleDateString('pt-BR', {day:'2-digit',month:'2-digit'}) +
           ' — ride ' + quando + ' (' + (r.distancia ? r.distancia + 'km' : 'ride') +
           (r.bpmMedio ? ', ' + r.bpmMedio + 'bpm' : '') + ')');
       });
     });
     if (cruz.length) {
-      linhas.push('  Rides próximos a treino de PERNAS (série D):\n' + cruz.slice(0, 8).join('\n'));
+      linhas.push('  Rides próximos a treino de PERNAS (série ' + labP + '):\n' + cruz.slice(0, 8).join('\n'));
     }
   }
 
