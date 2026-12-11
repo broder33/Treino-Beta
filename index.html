@@ -1436,7 +1436,7 @@ if (window.supabase) window._supabaseCreateClient = window.supabase.createClient
   <div class="header-brand">
     <div class="logo">TREINO</div>
     <div class="header-meta">
-      <span class="header-version">v0.9.2.39</span>
+      <span class="header-version">v0.9.2.40</span>
       <span id="dbStamp" title="Última atualização dos dados">⟳ —</span>
     </div>
   </div>
@@ -1639,7 +1639,7 @@ if (window.supabase) window._supabaseCreateClient = window.supabase.createClient
       </div>
       <div id="api-key-status" style="font-family:DM Mono,monospace;font-size:11px;color:var(--muted);margin-top:8px"></div>
       <div style="margin-top:16px;padding:10px 12px;background:var(--surface2);border-radius:6px;border:1px solid var(--border)">
-        <div style="font-family:DM Mono,monospace;font-size:9px;letter-spacing:2px;color:var(--muted);margin-bottom:6px">CONSUMO DE TOKENS (sessão atual)</div>
+        <div style="font-family:DM Mono,monospace;font-size:9px;letter-spacing:2px;color:var(--muted);margin-bottom:6px">CONSUMO DE TOKENS (neste aparelho)</div>
         <div id="token-usage-display" style="font-family:DM Mono,monospace;font-size:11px">—</div>
         <button onclick="resetTokenUsage()" style="margin-top:8px;font-family:DM Mono,monospace;font-size:9px;background:none;border:1px solid var(--border);color:var(--muted);border-radius:4px;padding:2px 10px;cursor:pointer">↺ zerar contador</button>
       </div>
@@ -2108,7 +2108,7 @@ function fetchExNotes(exId, exName) {
     '- O que NÃO fazer\n\n' +
     'Considere minhas lesões ao dar as instruções. Seja direto e prático.';
 
-  fetch('https://api.anthropic.com/v1/messages', {
+  _fetchAnthropic({
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-api-key': getApiKey(), 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
     body: JSON.stringify({
@@ -3296,39 +3296,112 @@ function _renderChaveSalva() {
   el.textContent = k ? 'Chave salva neste aparelho: …' + k.slice(-4) : 'Nenhuma chave salva neste aparelho.';
 }
 
-function trackTokenUsage(usage) {
+// ═══ CONSUMO DE TOKENS (v0.9.2.40) ═══
+// Antes: só 2 das 15 chamadas à API eram contadas (avaliação, projeção, notas de exercício e
+// verificação de duplicatas ficavam de fora), e o custo usava o preço do Sonnet 4.6 para tudo.
+// Agora toda chamada passa por _fetchAnthropic, que conta pelo modelo que a API diz ter usado.
+// Preço em US$ por milhão de tokens. Cache: escrita 1,25x e leitura 0,1x do preço de entrada.
+var PRECOS_MODELO = {
+  'claude-opus-5-5':   { nome: 'Opus 5.5',   entrada: 4,   saida: 20 },
+  'claude-sonnet-5-5': { nome: 'Sonnet 5.5', entrada: 2,   saida: 10 },
+  'claude-haiku-5-5':  { nome: 'Haiku 5.5',  entrada: 0.1, saida: 0.5 }
+};
+var _API_URL = 'https://api.anthropic.com/v1/messages';
+
+// Mesma assinatura do fetch, sem a URL. Resposta em JSON: conta a partir de uma cópia, sem mexer
+// no corpo que quem chamou vai ler. Resposta em streaming: quem lê o stream conta (_chatStream).
+function _fetchAnthropic(opcoes) {
+  return fetch(_API_URL, opcoes).then(function(resp) {
+    var tipo = (resp.headers && resp.headers.get('content-type')) || '';
+    if (resp.ok && tipo.indexOf('application/json') >= 0) {
+      resp.clone().json().then(function(d) {
+        if (d && d.usage) trackTokenUsage(d.usage, d.model);
+      }).catch(function() {});
+    }
+    return resp;
+  });
+}
+
+function _lerConsumo() {
+  var c = null;
+  try { c = JSON.parse(localStorage.getItem('token_usage') || 'null'); } catch (e) {}
+  if (!c || typeof c !== 'object') c = {};
+  if (!c.porModelo) {
+    // Formato antigo: só dois totais, sem modelo. Ficam separados, com o preço que a tela usava.
+    var antigo = (c.input || c.output) ? { input: c.input || 0, output: c.output || 0 } : null;
+    c = { since: c.since || null, porModelo: {}, anterior: antigo };
+  }
+  return c;
+}
+
+function trackTokenUsage(usage, modelo) {
   if (!usage) return;
-  if (!getApiKey()) return; // Only track when using own API key
-  var stored = JSON.parse(localStorage.getItem('token_usage') || '{"input":0,"output":0,"since":null}');
-  if (!stored.since) stored.since = new Date().toISOString();
-  stored.input += (usage.input_tokens || 0);
-  stored.output += (usage.output_tokens || 0);
-  localStorage.setItem('token_usage', JSON.stringify(stored));
+  if (!getApiKey()) return;
+  var c = _lerConsumo();
+  if (!c.since) c.since = new Date().toISOString();
+  var m = modelo || '?';
+  var r = c.porModelo[m] || (c.porModelo[m] = { input: 0, output: 0, cacheEscrita: 0, cacheLeitura: 0, chamadas: 0 });
+  r.input += usage.input_tokens || 0;
+  r.output += usage.output_tokens || 0;
+  r.cacheEscrita += usage.cache_creation_input_tokens || 0;
+  r.cacheLeitura += usage.cache_read_input_tokens || 0;
+  r.chamadas += 1;
+  localStorage.setItem('token_usage', JSON.stringify(c));
   renderTokenUsage();
 }
 
 function resetTokenUsage() {
-  localStorage.setItem('token_usage', '{"input":0,"output":0,"since":null}');
+  localStorage.setItem('token_usage', JSON.stringify({ since: null, porModelo: {}, anterior: null }));
   renderTokenUsage();
   toast('Contador zerado ✓');
+}
+
+function _custoModelo(m, r) {
+  var p = PRECOS_MODELO[m];
+  if (!p) {
+    // Versão datada (ex.: claude-opus-5-5-20261001): usa o preço do modelo base.
+    var base = Object.keys(PRECOS_MODELO).find(function(k) { return m.indexOf(k) === 0; });
+    p = base ? PRECOS_MODELO[base] : null;
+  }
+  if (!p) return null;
+  return (r.input * p.entrada + r.cacheEscrita * p.entrada * 1.25 + r.cacheLeitura * p.entrada * 0.1 +
+          r.output * p.saida) / 1e6;
 }
 
 function renderTokenUsage() {
   var el = document.getElementById('token-usage-display');
   if (!el) return;
-  var stored = JSON.parse(localStorage.getItem('token_usage') || '{"input":0,"output":0,"since":null}');
-  var sinceStr = stored.since
-    ? new Date(stored.since).toLocaleDateString('pt-BR', {day:'2-digit',month:'2-digit',year:'2-digit',hour:'2-digit',minute:'2-digit'})
+  var c = _lerConsumo();
+  var fmt = function(n) { return n >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(n); };
+  var sinceStr = c.since
+    ? new Date(c.since).toLocaleDateString('pt-BR', {day:'2-digit',month:'2-digit',year:'2-digit',hour:'2-digit',minute:'2-digit'})
     : '—';
-  // Sonnet 4.6: $3/MTok input, $15/MTok output
-  var cost = (stored.input * 3 + stored.output * 15) / 1_000_000;
-  var hasKey = !!getApiKey();
+  var total = 0, semPreco = false;
+  var linhas = Object.keys(c.porModelo).map(function(m) {
+    var r = c.porModelo[m];
+    var custo = _custoModelo(m, r);
+    if (custo === null) semPreco = true; else total += custo;
+    var nome = (PRECOS_MODELO[m] && PRECOS_MODELO[m].nome) || m;
+    var entrada = r.input + r.cacheEscrita + r.cacheLeitura;
+    return '<div style="margin-top:3px"><span style="color:var(--text)">' + escHtml(nome) + '</span>' +
+      '<span style="color:var(--muted)"> · ' + r.chamadas + ' chamada' + (r.chamadas === 1 ? '' : 's') + ' · entrada </span>' +
+      '<span style="color:var(--accent)">' + fmt(entrada) + '</span>' +
+      '<span style="color:var(--muted)"> · saída </span><span style="color:var(--accent2)">' + fmt(r.output) + '</span>' +
+      '<span style="color:var(--muted)"> · </span><span style="color:var(--done)">' +
+      (custo === null ? 'preço desconhecido' : '$' + custo.toFixed(3)) + '</span></div>';
+  });
+  if (c.anterior) {
+    var ca = (c.anterior.input * 3 + c.anterior.output * 15) / 1e6;
+    total += ca;
+    linhas.push('<div style="margin-top:3px"><span style="color:var(--muted)">Antes da v0.9.2.40 (sem modelo registrado, só parte das chamadas) · entrada ' +
+      fmt(c.anterior.input) + ' · saída ' + fmt(c.anterior.output) + ' · ~$' + ca.toFixed(3) + '</span></div>');
+  }
   el.innerHTML =
-    '<div style="margin-bottom:4px"><span style="color:var(--muted)">Desde: </span><span style="color:var(--text)">' + sinceStr + '</span>' +
-    (!hasKey ? ' <span style="color:var(--danger);font-size:9px">(sem chave — não contabilizando)</span>' : '') + '</div>' +
-    '<span style="color:var(--muted)">Input: </span><span style="color:var(--accent)">' + stored.input.toLocaleString() + '</span>' +
-    '<span style="color:var(--muted)"> · Output: </span><span style="color:var(--accent2)">' + stored.output.toLocaleString() + '</span>' +
-    '<span style="color:var(--muted)"> · ~$</span><span style="color:var(--done)">' + cost.toFixed(4) + '</span>';
+    '<div><span style="color:var(--muted)">Desde: </span><span style="color:var(--text)">' + sinceStr + '</span>' +
+    (!getApiKey() ? ' <span style="color:var(--danger);font-size:9px">(sem chave — não contabilizando)</span>' : '') + '</div>' +
+    (linhas.length ? linhas.join('') : '<div style="margin-top:3px;color:var(--muted)">Nenhuma chamada registrada.</div>') +
+    (linhas.length ? '<div style="margin-top:6px"><span style="color:var(--muted)">Total estimado: </span><span style="color:var(--done)">$' +
+      total.toFixed(3) + (semPreco ? ' + modelos sem preço' : '') + '</span></div>' : '');
 }
 
 function loadPerfil() {
@@ -4365,7 +4438,7 @@ async function chamarAPIComTools(systemPrompt, messages, chatNotifyFn, maxTokens
         return { text: null, messages: currentMessages, aborted: true };
       }
 
-      var response = await fetch('https://api.anthropic.com/v1/messages', {
+      var response = await _fetchAnthropic({
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-api-key': getApiKey(), 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
         body: JSON.stringify({ model: _modelo('analise'), max_tokens: maxTokens, system: systemPrompt, messages: currentMessages })
@@ -4380,7 +4453,6 @@ async function chamarAPIComTools(systemPrompt, messages, chatNotifyFn, maxTokens
         return { text: null, messages: currentMessages, aborted: true };
       }
 
-      trackTokenUsage(data.usage);
       var text = (data.content || []).map(function(c) { return c.text||''; }).join('').trim();
 
       var toolReq = detectarToolRequest(text);
@@ -5348,7 +5420,7 @@ async function avaliarProximoTreino() {
 
   toast('Avaliando…');
   try {
-    var resp = await fetch('https://api.anthropic.com/v1/messages', {
+    var resp = await _fetchAnthropic({
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': getApiKey(),
                  'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
@@ -5991,7 +6063,7 @@ function _chatExecutarFerramenta(nome, input) {
 // ferramenta. Os blocos de raciocínio voltam intactos na rodada seguinte: a API exige isso quando
 // há ferramentas no meio.
 async function _chatStream(body, aoTexto) {
-  var resp = await fetch('https://api.anthropic.com/v1/messages', {
+  var resp = await _fetchAnthropic({
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-api-key': getApiKey(), 'anthropic-version': '2023-06-01',
                'anthropic-dangerous-direct-browser-access': 'true' },
@@ -6003,7 +6075,7 @@ async function _chatStream(body, aoTexto) {
     return { erro: _motivoFalhaAPI(d) || ('erro HTTP ' + resp.status) };
   }
   var leitor = resp.body.getReader(), decod = new TextDecoder(), buf = '';
-  var blocos = [], json = {}, stop = null, uso = { input_tokens: 0, output_tokens: 0 };
+  var blocos = [], json = {}, stop = null, uso = { input_tokens: 0, output_tokens: 0 }, modeloResp = body.model;
   var processar = function(bruto) {
     var dados = bruto.split('\n').filter(function(l) { return l.indexOf('data:') === 0; })
                      .map(function(l) { return l.slice(5).trim(); }).join('');
@@ -6011,7 +6083,12 @@ async function _chatStream(body, aoTexto) {
     var ev; try { ev = JSON.parse(dados); } catch (e) { return null; }
     if (ev.type === 'message_start') {
       var u = ev.message && ev.message.usage;
-      if (u) uso.input_tokens = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
+      if (ev.message && ev.message.model) modeloResp = ev.message.model;
+      if (u) {
+        uso.input_tokens = u.input_tokens || 0;
+        uso.cache_read_input_tokens = u.cache_read_input_tokens || 0;
+        uso.cache_creation_input_tokens = u.cache_creation_input_tokens || 0;
+      }
     } else if (ev.type === 'content_block_start') {
       blocos[ev.index] = JSON.parse(JSON.stringify(ev.content_block));
       if (blocos[ev.index].type === 'tool_use') json[ev.index] = '';
@@ -6043,11 +6120,11 @@ async function _chatStream(body, aoTexto) {
     while ((i = buf.indexOf('\n\n')) >= 0) {
       var erroEv = processar(buf.slice(0, i));
       buf = buf.slice(i + 2);
-      if (erroEv) { trackTokenUsage(uso); return { erro: erroEv, blocos: blocos.filter(Boolean), stop: stop }; }
+      if (erroEv) { trackTokenUsage(uso, modeloResp); return { erro: erroEv, blocos: blocos.filter(Boolean), stop: stop }; }
     }
   }
   if (buf.trim()) processar(buf);
-  trackTokenUsage(uso);
+  trackTokenUsage(uso, modeloResp);
   blocos = blocos.filter(Boolean);
   if (!stop) return { erro: 'a resposta foi interrompida', blocos: blocos, stop: stop };
   if (stop === 'max_tokens' && !blocos.some(function(b) { return b.type === 'text' && b.text; })) {
@@ -7188,7 +7265,7 @@ async function projetarTreino() {
 
   toast('Projetando…');
   try {
-    var resp = await fetch('https://api.anthropic.com/v1/messages', {
+    var resp = await _fetchAnthropic({
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': getApiKey(),
                  'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
@@ -7670,7 +7747,7 @@ async function enviarMensagemPlanoSilencioso(prompt) {
   var messages = [{ role: 'user', content: prompt }];
 
   try {
-    const response = await fetch('https://api.anthropic.com/v1/messages', {
+    const response = await _fetchAnthropic({
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': getApiKey(), 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
       body: JSON.stringify({ model: _modelo('analise'), max_tokens: 4000, system: getPLANO_SYSTEM(), messages: messages })
@@ -8935,7 +9012,6 @@ async function enviarChatInline(dayKey, serieLabel) {
       return;
     }
     var text = result.text;
-    trackTokenUsage && trackTokenUsage({});
 
     // Remove typing
     var typing = document.getElementById('typing-inline-' + dayKey);
@@ -9094,7 +9170,7 @@ function expandirDia(semana, dia, serieLabel, knownDayKey) {
     'Retorne JSON com esta estrutura (SEM sets e SEM weight — apenas a lista de exercícios com o intervalo de descanso):\n' +
     '{"treino":{"dia":"' + dia + '","serie":"' + serieLabel + '","semana":' + semana + ',"exercicios":[{"nome":"Nome","musculo":"grupo muscular","rest":"intervalo entre séries (ex: 60-90s)"}]}}';
 
-  fetch('https://api.anthropic.com/v1/messages', {
+  _fetchAnthropic({
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-api-key': getApiKey(), 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
     body: JSON.stringify({
@@ -9104,7 +9180,6 @@ function expandirDia(semana, dia, serieLabel, knownDayKey) {
       messages: [{ role: 'user', content: prompt1 }]
     })
   }).then(function(r) { return r.json(); }).then(function(data1) {
-    trackTokenUsage(data1.usage);
     if (data1.error) {
       toast('Erro da API (etapa 1): ' + (data1.error.message || ''));
       renderAgendaLinear();
@@ -9149,7 +9224,7 @@ function expandirDia(semana, dia, serieLabel, knownDayKey) {
       '5. Mantenha a ordem dos exercícios.\n\n' +
       'Retorne o treino final em JSON com TODOS os campos: nome, musculo, sets, weight, rest.';
 
-    fetch('https://api.anthropic.com/v1/messages', {
+    _fetchAnthropic({
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': getApiKey(), 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
       body: JSON.stringify({
@@ -9159,7 +9234,6 @@ function expandirDia(semana, dia, serieLabel, knownDayKey) {
         messages: [{ role: 'user', content: prompt2 }]
       })
     }).then(function(r) { return r.json(); }).then(function(data2) {
-      trackTokenUsage(data2.usage);
       if (data2.error) {
         // Step 2 failed — use step 1 result
         var diaExp1 = normalizarDiaExpandido(parsed1, semana, dia);
@@ -17475,7 +17549,7 @@ function verificarDuplicatasHistoricoCompleto() {
   var prompt = buildDuplicatasPrompt(bibliotecaNames, Array.from(historicoNomes));
 
   if (apiKey) {
-    fetch('https://api.anthropic.com/v1/messages', {
+    _fetchAnthropic({
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -17587,7 +17661,7 @@ function verificarDuplicatasComIA(exerciciosNovos) {
 
   if (apiKey) {
     // Direct API call — silent, no chat pollution
-    fetch('https://api.anthropic.com/v1/messages', {
+    _fetchAnthropic({
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -17735,7 +17809,7 @@ function consultarIAParaDuplicata(globalIdx) {
   };
 
   if (apiKey) {
-    fetch('https://api.anthropic.com/v1/messages', {
+    _fetchAnthropic({
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
       body: JSON.stringify({ model: _modelo('rapido'), max_tokens: 1500, messages: [{ role: 'user', content: prompt }] })
@@ -17758,7 +17832,7 @@ var _pendingDuplicataConsulta = null;
 
 function enviarMensagemPlanoSilenciosoComCallback(prompt, callback) {
   addPlanoChatTyping();
-  fetch('https://api.anthropic.com/v1/messages', {
+  _fetchAnthropic({
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-api-key': getApiKey(), 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
     body: JSON.stringify({ model: _modelo('rapido'), max_tokens: 1500, system: getPLANO_SYSTEM(), messages: [{ role: 'user', content: prompt }] })
@@ -17968,7 +18042,7 @@ function aplicarDuplicatasSelecionadas(inicio, fim) {
         'São o mesmo exercício? Se sim, qual é o nome técnico/oficial mais adequado considerando o contexto?\n' +
         'Retorne APENAS JSON: {"mesmo":true,"nomeOficial":"nome escolhido"} ou {"mesmo":false}';
 
-      fetch('https://api.anthropic.com/v1/messages', {
+      _fetchAnthropic({
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
         body: JSON.stringify({ model: _modelo('rapido'), max_tokens: 1500, messages: [{ role: 'user', content: prompt }] })
@@ -18502,7 +18576,7 @@ async function renameWithAI(serieId, exId) {
 
   try {
     const exerciseContext = s.exercises.map(e => e.name).join(', ');
-    const response = await fetch('https://api.anthropic.com/v1/messages', {
+    const response = await _fetchAnthropic({
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': getApiKey(), 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
       body: JSON.stringify({
