@@ -1436,7 +1436,7 @@ if (window.supabase) window._supabaseCreateClient = window.supabase.createClient
   <div class="header-brand">
     <div class="logo">TREINO</div>
     <div class="header-meta">
-      <span class="header-version">v0.9.2.38</span>
+      <span class="header-version">v0.9.2.39</span>
       <span id="dbStamp" title="Última atualização dos dados">⟳ —</span>
     </div>
   </div>
@@ -5006,6 +5006,9 @@ function _aplicarRegistroTreino() {
   _registroPendente = null;
   // Registrado o treino, a decisão cumpriu seu papel: daqui em diante quem manda é o histórico.
   if (state.proximoDecidido) delete state.proximoDecidido;
+  // A conversa é sobre o próximo treino: registrado o treino, ela termina (v0.9.2.39).
+  state.chatTreino = [];
+  _chatPendente = null;
 
   saveState();
   closeModal();
@@ -5215,12 +5218,10 @@ function _ajustarTelaAoModelo() {
   var sidebar = document.querySelector('#view-ia .plano-sidebar');
   var continuo = !!state._migracaoContinuoV1;
 
-  if (continuo) {
-    if (agenda && main.parentElement !== agenda) {
-      main.classList.add('na-agenda');
-      agenda.appendChild(main);
-    }
-  } else if (layout && main.parentElement !== layout) {
+  // v0.9.2.39: o chat geral NÃO vai mais para a Agenda. Ele não via o treino projetado e perdia
+  // treinos em JSON; a conversa agora é o chat do card PRÓXIMO TREINO. No modelo contínuo ele
+  // fica no lugar de origem, na aba do plano, que não aparece.
+  if (layout && main.parentElement !== layout) {
     // De volta para o lugar de origem: ANTES da barra lateral, senao o plano atual apareceria
     // a esquerda e o chat a direita, com o grid trocado.
     main.classList.remove('na-agenda');
@@ -5512,44 +5513,15 @@ function _painelProjecao(dec) {
       }).join('') + '</select>'
     : '';
 
-  // `value` e `oninput` fazem o texto sobreviver ao re-render: qualquer renderAgendaLinear()
-  // reconstrói este HTML, e sem isso o que estava sendo digitado sumia — inclusive ao trocar de
-  // aba e voltar. O campo é reconstruído, o rascunho não.
-  var nMsgs = ((state.proximoDecidido && state.proximoDecidido.chat) || []).length;
-  var chat =
-    _projChatMsgsHTML() +
-    _projPendenteHTML() +
-    (nMsgs
-      ? '<div style="text-align:right;margin-top:4px"><button onclick="limparProjChat()" ' +
-        'style="font-family:DM Mono,monospace;font-size:9px;letter-spacing:1px;padding:3px 8px;' +
-        'border-radius:6px;border:1px solid var(--border);background:transparent;color:var(--muted);' +
-        'cursor:pointer">\u21ba NOVA CONVERSA (' + nMsgs + ')</button></div>'
-      : '') +
-    '<div id="proj-chat-msg" style="display:' + (_projChatMsg ? 'block' : 'none') + ';margin-top:8px;' +
-      'padding:8px 10px;border-radius:6px;border:1px solid var(--border);background:var(--surface2);' +
-      'font-family:DM Sans,sans-serif;font-size:11px;line-height:1.5;color:var(--muted)">' +
-      escHtml(_projChatMsg) + '</div>' +
-    '<div style="display:flex;gap:6px;margin-top:8px">' +
-      '<input id="proj-chat" placeholder="Pergunte ou peça um ajuste" ' +
-        'value="' + escHtml(_projChatDraft) + '" oninput="_projChatDraft=this.value" ' +
-        'onkeydown="if(event.key===\'Enter\'){event.preventDefault();ajustarProjecaoChat();}" ' +
-        'style="flex:1;min-width:0;padding:7px;border-radius:6px;border:1px solid var(--border);' +
-        'background:var(--surface2);color:var(--text);font-family:DM Sans,sans-serif;font-size:12px">' +
-      '<button onclick="ajustarProjecaoChat()" style="flex-shrink:0;padding:0 12px;border-radius:6px;' +
-        'border:1px solid var(--accent);background:transparent;color:var(--accent);cursor:pointer">\u2191</button>' +
-    '</div>';
 
   return '<div id="treino-projetado" style="padding:0 16px 12px">' +
     '<div style="padding-top:8px;border-top:1px solid var(--border)">' +
       (tp.observacoes ? '<div style="font-family:DM Sans,sans-serif;font-size:12px;color:var(--text);' +
         'line-height:1.45;margin-bottom:8px">' + escHtml(tp.observacoes) + '</div>' : '') +
-      linhas + addSel + chat +
+      linhas + addSel +
     '</div></div>';
 }
 
-// Ajuste por conversa. Devolve a projecao INTEIRA em vez de acoes de diff: o modelo ja recebe a
-// lista atual, e reescrever tudo evita o caso em que uma acao "substituir" nao encontra o alvo e
-// falha em silencio.
 // Aviso persistente do chat da projeção. `toast` some em segundos e some junto com a razão de
 // nada ter mudado — quando o app se recusa a aplicar um pedido, a explicação tem que ficar na
 // tela até o próximo pedido.
@@ -5579,147 +5551,7 @@ function _projChatAviso(txt) {
   }
 }
 
-// ── CHAT DA PROJEÇÃO ────────────────────────────────────────────────────────
-// A conversa mora em `state.proximoDecidido.chat`, e não numa coleção própria. Duas
-// consequências, ambas desejadas: ela é sempre sobre a projeção que está na tela, e morre junto
-// com a decisão — `_aplicarRegistroTreino` já faz `delete state.proximoDecidido` ao registrar o
-// treino, e `limparDecisaoTreino` no REABRIR. Nunca há mais de uma conversa guardada, então o
-// custo de memória é limitado por construção, sem varredura nem expiração.
-//
-// Antes disto, `ajustarProjecaoChat` mandava UMA mensagem sem histórico e exigia JSON puro na
-// resposta; o texto era descartado e não havia onde exibi-lo. Era um comando com nome de chat:
-// impossível perguntar "por quê", impossível receber justificativa, impossível dar seguimento.
-var _PROJ_CHAT_MAX = 24;   // 12 idas e voltas; corta as mais antigas, preserva o pedido em curso
 
-function _projChatHist() {
-  var dec = _serieDecidida();
-  if (!dec || !dec.treino) return [];
-  if (!state.proximoDecidido.chat) state.proximoDecidido.chat = [];
-  return state.proximoDecidido.chat;
-}
-
-function limparProjChat() {
-  if (!state.proximoDecidido) return;
-  pushUndo('Limpar conversa da projeção');
-  state.proximoDecidido.chat = [];
-  _projChatAviso('');
-  saveState();
-  renderAgendaLinear();
-}
-
-function _projChatMsgsHTML() {
-  var hist = (state.proximoDecidido && state.proximoDecidido.chat) || [];
-  if (!hist.length) return '';
-  return '<div id="proj-chat-log" style="max-height:260px;overflow-y:auto;margin-top:8px;' +
-      'border:1px solid var(--border);border-radius:8px;padding:8px;background:var(--surface2)">' +
-    hist.map(function(m) {
-      var meu = m.role === 'user';
-      return '<div style="margin-bottom:8px;text-align:' + (meu ? 'right' : 'left') + '">' +
-        '<div style="display:inline-block;max-width:88%;text-align:left;padding:6px 9px;border-radius:8px;' +
-          'font-family:DM Sans,sans-serif;font-size:12px;line-height:1.5;white-space:pre-wrap;' +
-          (meu ? 'background:var(--accent);color:#000' : 'background:var(--surface);color:var(--text);border:1px solid var(--border)') +
-          '">' + escHtml(m.text || '') + '</div>' +
-        (m.aplicado ? '<div style="font-family:DM Mono,monospace;font-size:9px;color:var(--done);margin-top:2px">\u2713 APLICADO</div>' : '') +
-      '</div>';
-    }).join('') +
-    '</div>';
-}
-
-async function ajustarProjecaoChat() {
-  var campo = document.getElementById('proj-chat');
-  var pedido = campo ? campo.value.trim() : '';
-  if (!pedido) return;
-  var dec = _serieDecidida();
-  if (!dec || !dec.treino) { toast('Nenhuma projeção para ajustar'); return; }
-  var serie = (state.series || []).find(function(x) { return x.label === dec.label; });
-  if (!serie) return;
-
-  var hist = _projChatHist();
-  hist.push({ role: 'user', text: pedido });
-  if (hist.length > _PROJ_CHAT_MAX) hist.splice(0, hist.length - _PROJ_CHAT_MAX);
-  campo.value = '';
-  _projChatDraft = '';
-  _projChatAviso('');
-  saveState();
-  renderAgendaLinear();
-  var campo2 = document.getElementById('proj-chat');
-  if (campo2) campo2.disabled = true;
-
-  try {
-    var atual = dec.treino.exercicios.map(function(x, i) {
-      return '  ' + (i + 1) + '. ' + x.nome + ' | ' + (x.sets || '') + ' | ' + (x.weight || '') +
-             (x.rest ? ' | ' + x.rest : '');
-    }).join('\n');
-    var catalogo = _catalogoDaSessao(serie).map(function(e) {
-      return '  - ' + e.name + (e.isCore ? ' [core]' : '');
-    }).join('\n');
-
-    // O estado da projeção vai como PRIMEIRA mensagem e é reenviado inteiro a cada turno: a API
-    // não guarda nada entre chamadas, e sem isso o modelo responderia o segundo pedido às cegas.
-    var abertura = 'Você está ajustando o treino projetado de ' + dec.label + ' — ' + (serie.name || '') +
-      ', na ordem de execução:\n' + atual +
-      '\n\nCatálogo desta série + Core (o caminho normal):\n' + catalogo + '\n\n' +
-      'Exercício de OUTRA série também é aceito, desde que exista na Biblioteca — o usuário verá ' +
-      'de onde ele veio antes de confirmar. Nome que não existe na Biblioteca é recusado.' +
-      (_pedalHoje() && _serieDePernas()
-        ? ' HOJE TEM PEDAL: exercício da série ' + _serieDePernas().label + ' (pernas) é PROIBIDO — ' +
-          'histórico de tendão patelar, perna e bike não dividem o mesmo dia.'
-        : '') + '\n\n' +
-      'RESPONDA SEMPRE EM TEXTO, conversando normalmente: explique, justifique, discorde se for o ' +
-      'caso, faça perguntas se o pedido estiver ambíguo. Nem todo pedido é uma ordem de mudança — ' +
-      '"por que você pôs isso primeiro?" quer uma explicação, não um treino novo.\n\n' +
-      'QUANDO, E SÓ QUANDO, o usuário pedir uma alteração concreta e você tiver certeza do que ele ' +
-      'quer, acrescente ao FINAL da sua resposta um bloco de AÇÕES PONTUAIS — não reescreva o ' +
-      'treino inteiro, descreva só o que muda:\n' +
-      '<<<ACOES\n' +
-      '{"acoes":[\n' +
-      '  {"acao":"substituir","alvo":"nome ou parte do nome do exercício no treino","novo":"nome do novo","sets":"4x8","weight":"22kg","rest":"90s","obs":""},\n' +
-      '  {"acao":"adicionar","novo":"nome","sets":"3x10","weight":"20kg","posicao":3},\n' +
-      '  {"acao":"remover","alvo":"nome"},\n' +
-      '  {"acao":"alterar","alvo":"nome","sets":"4x6","weight":"30kg","obs":"..."},\n' +
-      '  {"acao":"mover","alvo":"nome","posicao":1}\n' +
-      '],"foco":"opcional","observacoes":"opcional"}\n' +
-      'ACOES>>>\n' +
-      'Só inclua os campos que mudam. O que você não citar fica exatamente como está. ' +
-      'Em "novo" use o nome como está na Biblioteca. O usuário ainda vai CONFIRMAR essas ações ' +
-      'antes de elas valerem, então explique em texto o que você está propondo e por quê.\n\n' +
-      _notacaoCargas();
-
-    var messages = [{ role: 'user', content: abertura + '\n\nPedido do usuário: ' + hist[0].text }];
-    for (var i = 1; i < hist.length; i++) {
-      messages.push({ role: hist[i].role === 'user' ? 'user' : 'assistant', content: hist[i].text });
-    }
-
-    var resp = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-api-key': getApiKey(),
-                 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
-      body: JSON.stringify({ model: _modelo('analise'), max_tokens: 8000,
-                             system: getPLANO_SYSTEM(), messages: messages })
-    });
-    var data = await resp.json();
-    if (data && data.error) throw new Error(data.error.message || 'erro da API');
-    var txt = (data.content || []).filter(function(b) { return b.type === 'text'; })
-                                  .map(function(b) { return b.text || ''; }).join('\n');
-    if (!txt.trim()) throw new Error('resposta vazia');
-
-    var res = _projChatAplicarResposta(txt, serie, dec);
-    hist.push({ role: 'assistant', text: res.texto, aplicado: res.aplicado });
-    if (hist.length > _PROJ_CHAT_MAX) hist.splice(0, hist.length - _PROJ_CHAT_MAX);
-    saveState();
-    renderAgendaLinear();
-    if (res.aviso) _projChatAviso(res.aviso);
-  } catch (e) {
-    hist.push({ role: 'assistant', text: '\u26a0 Erro: ' + (e && e.message ? e.message : 'desconhecido') });
-    saveState();
-    renderAgendaLinear();
-  } finally {
-    var c = document.getElementById('proj-chat');
-    if (c) c.disabled = false;
-    var log = document.getElementById('proj-chat-log');
-    if (log) log.scrollTop = log.scrollHeight;
-  }
-}
 
 // ── AÇÕES PONTUAIS ──────────────────────────────────────────────────────────
 // Antes o chat devolvia a projeção INTEIRA reescrita a cada pedido. Trocar um exercício obrigava
@@ -5858,86 +5690,495 @@ function _projInterpretarAcoes(acoes, dec) {
   return { passos: passos, erros: erros, previa: base };
 }
 
-// ── CONFIRMAÇÃO ─────────────────────────────────────────────────────────────
-// As ações ficam pendentes até você aprovar. `_projPendente` é de sessão, não do state: uma
-// proposta não aplicada não é dado do treino, e sobreviver a um fechamento do app significaria
-// reencontrar amanhã um "aplicar?" sem lembrar do que se tratava.
-var _projPendente = null;
+// ═══ CHAT DO TREINO (v0.9.2.39) ═══
+// Um chat só, no card PRÓXIMO TREINO, visível em qualquer estado: em aberto, série decidida e
+// treino projetado. Substitui duas conversas que não se falavam:
+//   - o chat geral, herdado do modelo de ciclos e levado para a Agenda, que não via o treino
+//     projetado, só recebia perfil e rotação e, se a IA devolvesse um treino em JSON, mandava
+//     para a estrutura do plano antigo (perda silenciosa);
+//   - o chat da projeção, que só existia depois de projetar.
+//
+// DADOS SOB DEMANDA. O prompt fixo leva só o que vale para qualquer pergunta: perfil, rotação,
+// cadência, séries cadastradas e o estado do próximo treino. Histórico, progressão de carga,
+// core, ciclismo e Biblioteca entram por FERRAMENTAS que a IA chama quando a pergunta precisa —
+// e só da série que interessa. O prompt antigo mandava "não solicite por precaução", e na
+// prática a IA respondia sem ver os treinos.
+//
+// AÇÕES COM CONFIRMAÇÃO. A IA não muda nada sozinha: propor_serie, propor_projecao e
+// propor_ajustes viram uma proposta na tela, e quem aplica é você.
+//
+// STREAMING. A resposta aparece enquanto é escrita: a espera até a primeira palavra cai de
+// dezenas de segundos para poucos.
+var _CHAT_HIST_ENVIO = 12;    // mensagens anteriores reenviadas à IA (6 idas e voltas)
+var _CHAT_HIST_MAX = 40;      // mensagens guardadas na tela
+var _CHAT_RODADAS_MAX = 4;    // consultas de dados por pergunta, antes de obrigar a responder
+var _chatEmAndamento = false;
+var _chatPendente = null;     // proposta aguardando APLICAR — de sessão, não vai para o state
+var _chatAoVivo = null;       // { texto, status } da resposta em andamento
 
-function _projPendenteHTML() {
-  if (!_projPendente || !_projPendente.passos.length) return '';
+// Leitura sem efeito colateral: o render não pode mudar o state. A conversa antiga, que morava
+// em proximoDecidido.chat, é lida daqui até a primeira gravação mudá-la de lugar.
+function _chatLer() {
+  if (Array.isArray(state.chatTreino)) return state.chatTreino;
+  var pd = state.proximoDecidido;
+  return (pd && Array.isArray(pd.chat)) ? pd.chat : [];
+}
+
+function _chatGarantir() {
+  if (!Array.isArray(state.chatTreino)) {
+    state.chatTreino = _chatLer().map(function(m) {
+      return { role: m.role === 'user' ? 'user' : 'assistant', text: m.text || '', aplicado: !!m.aplicado };
+    });
+    if (state.proximoDecidido) delete state.proximoDecidido.chat;
+  }
+  return state.chatTreino;
+}
+
+function limparChatTreino() {
+  if (_chatEmAndamento) return;
+  pushUndo('Nova conversa');
+  state.chatTreino = [];
+  if (state.proximoDecidido) delete state.proximoDecidido.chat;
+  _chatPendente = null;
+  _projChatAviso('');
+  saveState();
+  renderAgendaLinear();
+}
+
+function _chatBolha(m, id) {
+  var meu = m.role === 'user';
+  return '<div style="margin-bottom:8px;text-align:' + (meu ? 'right' : 'left') + '">' +
+    '<div' + (id ? ' id="' + id + '"' : '') + ' style="display:inline-block;max-width:88%;text-align:left;padding:6px 9px;' +
+      'border-radius:8px;font-family:DM Sans,sans-serif;font-size:12px;line-height:1.5;white-space:pre-wrap;' +
+      (meu ? 'background:var(--accent);color:#000' : 'background:var(--surface);color:var(--text);border:1px solid var(--border)') +
+      '">' + escHtml(m.text || '') + '</div>' +
+    (m.aplicado ? '<div style="font-family:DM Mono,monospace;font-size:9px;color:var(--done);margin-top:2px">\u2713 APLICADO</div>' : '') +
+  '</div>';
+}
+
+function _chatPendenteHTML() {
+  var p = _chatPendente;
+  if (!p) return '';
+  var nomeDe = function(label) {
+    var s = (state.series || []).find(function(x) { return x.label === label; });
+    return label + (s && s.name ? ' \u2014 ' + s.name : '');
+  };
+  var itens = [];
+  if (p.tipo === 'ajustes') itens = p.passos.map(function(x) { return x.txt; });
+  else if (p.tipo === 'decisao') itens = ['Definir o próximo treino como ' + nomeDe(p.label) + (p.motivo ? ': ' + p.motivo : '')];
+  else if (p.tipo === 'projetar') itens = [(p.decidir ? 'Definir ' + nomeDe(p.label) + ' como próximo treino e projetar' : 'Projetar o treino de ' + nomeDe(p.label))];
+  var titulo = p.tipo === 'ajustes' ? 'ALTERAÇÕES PROPOSTAS' : 'PROPOSTA';
   return '<div style="margin-top:8px;padding:10px;border:1px solid var(--accent);border-radius:8px;background:var(--surface2)">' +
-    '<div style="font-family:DM Mono,monospace;font-size:10px;letter-spacing:1px;color:var(--accent);margin-bottom:6px">ALTERAÇÕES PROPOSTAS</div>' +
-    _projPendente.passos.map(function(p) {
-      return '<div style="font-family:DM Sans,sans-serif;font-size:12px;color:var(--text);margin-bottom:4px">\u2022 ' + escHtml(p.txt) + '</div>';
+    '<div style="font-family:DM Mono,monospace;font-size:10px;letter-spacing:1px;color:var(--accent);margin-bottom:6px">' + titulo + '</div>' +
+    itens.map(function(t) {
+      return '<div style="font-family:DM Sans,sans-serif;font-size:12px;color:var(--text);margin-bottom:4px">\u2022 ' + escHtml(t) + '</div>';
     }).join('') +
     '<div style="display:flex;gap:6px;margin-top:8px">' +
-      '<button onclick="aplicarProjPendente()" style="flex:1;font-family:DM Mono,monospace;font-size:10px;' +
+      '<button onclick="aplicarChatPendente()" style="flex:1;font-family:DM Mono,monospace;font-size:10px;' +
         'letter-spacing:1px;padding:8px;border-radius:6px;border:none;background:var(--accent);color:#000;cursor:pointer">APLICAR</button>' +
-      '<button onclick="descartarProjPendente()" style="flex:1;font-family:DM Mono,monospace;font-size:10px;' +
+      '<button onclick="descartarChatPendente()" style="flex:1;font-family:DM Mono,monospace;font-size:10px;' +
         'letter-spacing:1px;padding:8px;border-radius:6px;border:1px solid var(--border);background:transparent;' +
         'color:var(--muted);cursor:pointer">DESCARTAR</button>' +
     '</div></div>';
 }
 
-function aplicarProjPendente() {
-  if (!_projPendente) return;
-  var passos = _projPendente.passos, extras = _projPendente.extras || {};
-  _projMutar(function(tp) {
-    var lista = tp.exercicios;
-    passos.forEach(function(p) { p.aplicar(lista); });
-    tp.exercicios = lista;
-    if (extras.foco) tp.foco = extras.foco;
-    if (extras.observacoes) tp.observacoes = extras.observacoes;
-  });
-  var hist = (state.proximoDecidido && state.proximoDecidido.chat) || [];
-  for (var i = hist.length - 1; i >= 0; i--) {
-    if (hist[i].role === 'assistant') { hist[i].aplicado = true; break; }
-  }
-  _projPendente = null;
-  saveState();
-  renderAgendaLinear();
-  toast('Aplicado \u2713');
+function _painelChatTreino(dec) {
+  var hist = _chatLer();
+  var vivo = _chatAoVivo;
+  var log = hist.map(function(m) { return _chatBolha(m); }).join('') +
+    (vivo ? _chatBolha({ role: 'assistant', text: vivo.texto || '' }, 'chat-treino-vivo') +
+            '<div id="chat-treino-status" style="font-family:DM Mono,monospace;font-size:9px;color:var(--muted);margin:-4px 0 6px">' +
+            escHtml(vivo.status || 'pensando\u2026') + '</div>' : '');
+  var dica = !dec ? 'Pergunte algo ou peça uma sugestão de treino'
+           : !dec.treino ? 'Pergunte ou peça para montar o treino'
+           : 'Pergunte ou peça um ajuste';
+  return '<div style="padding:0 16px 14px">' +
+    (log ? '<div id="chat-treino-log" style="max-height:300px;overflow-y:auto;border:1px solid var(--border);' +
+      'border-radius:8px;padding:8px;background:var(--surface2)">' + log + '</div>' : '') +
+    _chatPendenteHTML() +
+    (hist.length && !_chatEmAndamento
+      ? '<div style="text-align:right;margin-top:4px"><button onclick="limparChatTreino()" ' +
+        'style="font-family:DM Mono,monospace;font-size:9px;letter-spacing:1px;padding:3px 8px;' +
+        'border-radius:6px;border:1px solid var(--border);background:transparent;color:var(--muted);' +
+        'cursor:pointer">\u21ba NOVA CONVERSA (' + hist.length + ')</button></div>'
+      : '') +
+    '<div id="proj-chat-msg" style="display:' + (_projChatMsg ? 'block' : 'none') + ';margin-top:8px;' +
+      'padding:8px 10px;border-radius:6px;border:1px solid var(--border);background:var(--surface2);' +
+      'font-family:DM Sans,sans-serif;font-size:11px;line-height:1.5;color:var(--muted)">' +
+      escHtml(_projChatMsg) + '</div>' +
+    '<div style="display:flex;gap:6px;margin-top:8px">' +
+      '<input id="chat-treino-input" autocomplete="off" placeholder="' + dica + '" ' +
+        'value="' + escHtml(_projChatDraft) + '" oninput="_projChatDraft=this.value" ' + (_chatEmAndamento ? 'disabled ' : '') +
+        'onkeydown="if(event.key===\'Enter\'){event.preventDefault();_chatTreinoEnviar();}" ' +
+        'style="flex:1;min-width:0;padding:7px;border-radius:6px;border:1px solid var(--border);' +
+        'background:var(--surface2);color:var(--text);font-family:DM Sans,sans-serif;font-size:12px">' +
+      '<button onclick="_chatTreinoEnviar()" ' + (_chatEmAndamento ? 'disabled ' : '') +
+        'style="flex-shrink:0;padding:0 12px;border-radius:6px;' +
+        'border:1px solid var(--accent);background:transparent;color:var(--accent);cursor:pointer">\u2191</button>' +
+    '</div></div>';
 }
 
-function descartarProjPendente() {
-  _projPendente = null;
+function _chatRolarFim() {
+  var log = document.getElementById('chat-treino-log');
+  if (log) log.scrollTop = log.scrollHeight;
+}
+
+function _chatAtualizarVivo() {
+  if (!_chatAoVivo) return;
+  var el = document.getElementById('chat-treino-vivo');
+  if (el) el.textContent = _chatAoVivo.texto || '';
+  var st = document.getElementById('chat-treino-status');
+  if (st) st.textContent = _chatAoVivo.status || '';
+  _chatRolarFim();
+}
+
+// ── PROMPT FIXO ─────────────────────────────────────────────────────────────
+function _seriesCadastradasTexto() {
+  return (state.series || []).map(function(s) {
+    return s.label + ' \u2014 ' + (s.name || '') + (s.id === 'score' ? ' (complementar: entra junto das outras séries)' : '');
+  }).join('; ');
+}
+
+function _estadoProximoTreinoTexto(dec) {
+  if (!dec) return 'PRÓXIMO TREINO: EM ABERTO (nenhuma série decidida ainda).';
+  var s = (state.series || []).find(function(x) { return x.label === dec.label; });
+  var l = ['PRÓXIMO TREINO: ' + dec.label + (s && s.name ? ' \u2014 ' + s.name : '') +
+           ' (' + (dec.origem === 'ia' ? 'sugerido pela avaliação' : 'escolhido pelo usuário') +
+           (dec.motivo ? ': ' + dec.motivo : '') + ').'];
+  if (dec.treino && dec.treino.exercicios) {
+    l.push('Treino projetado' + (dec.treino.foco ? ' (foco: ' + dec.treino.foco + ')' : '') + ', na ordem de execução:');
+    dec.treino.exercicios.forEach(function(x, i) {
+      l.push('  ' + (i + 1) + '. ' + x.nome + ' | ' + (x.sets || '') + ' | ' + (x.weight || '') +
+             (x.rest ? ' | ' + x.rest : '') + (x.obs ? ' | ' + x.obs : ''));
+    });
+  } else {
+    l.push('Ainda não projetado.');
+  }
+  return l.join('\n');
+}
+
+function _sistemaChatTreino() {
+  var dec = _serieDecidida();
+  var hoje = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' });
+  var partes = [
+    'Você é o treinador de musculação do usuário, conversando dentro do app de treino dele, no card PRÓXIMO TREINO.',
+    'HOJE: ' + hoje,
+    buildPerfilTexto(),
+    _textoRotacao(),
+    _textoCadencia(90),
+    'SÉRIES CADASTRADAS: ' + _seriesCadastradasTexto(),
+    _estadoProximoTreinoTexto(dec),
+    'COMO RESPONDER:\n' +
+    '- Português, direto. Respostas curtas — até 6 linhas — salvo se o usuário pedir detalhe.\n' +
+    '- Texto simples, sem markdown: nada de #, ** ou tabelas. Listas com "- " quando ajudarem.\n' +
+    '- DADOS: histórico, progressão de carga, core, ciclismo e exercícios da Biblioteca NÃO estão neste texto. ' +
+    'Quando a pergunta depender deles, consulte com as ferramentas ANTES de responder, e só o necessário ' +
+    '(por exemplo, só a série em questão). Nunca invente números nem diga que não tem um dado sem consultar.\n' +
+    '- AÇÕES: você não altera nada diretamente. Use propor_serie, propor_projecao ou propor_ajustes somente quando ' +
+    'o usuário pedir uma decisão ou uma mudança. O app mostra a proposta e o usuário confirma. Pergunta não é pedido de mudança.\n' +
+    '- Ajustes só existem sobre um treino já projetado, com nomes exatos da Biblioteca (consulte consultar_biblioteca se precisar).'
+  ];
+  if (dec && dec.treino) partes.push(_notacaoCargas());
+  return partes.filter(Boolean).join('\n\n');
+}
+
+// ── FERRAMENTAS ─────────────────────────────────────────────────────────────
+function _chatFerramentas() {
+  var serie = { type: 'string', description: 'Rótulo da série (ex.: "B").' };
+  var f = [
+    { name: 'consultar_historico',
+      description: 'Sessões de musculação registradas, da mais recente para a mais antiga, com exercícios, séries, cargas e o que foi pulado.',
+      input_schema: { type: 'object', properties: {
+        n: { type: 'integer', description: 'Quantas sessões (1 a 30). Use o mínimo que responde à pergunta.' },
+        serie: { type: 'string', description: 'Opcional: só sessões desta série.' } } } },
+    { name: 'consultar_progressao',
+      description: 'Evolução de carga de cada exercício, em ordem cronológica, agrupada por série.',
+      input_schema: { type: 'object', properties: { serie: { type: 'string', description: 'Opcional: só esta série.' } } } },
+    { name: 'consultar_core',
+      description: 'Frequência e trajetória dos exercícios de core em todas as séries.',
+      input_schema: { type: 'object', properties: {} } },
+    { name: 'consultar_biblioteca',
+      description: 'Exercícios cadastrados de uma série (junto com os de Core), com a última carga executada de cada um.',
+      input_schema: { type: 'object', properties: { serie: serie }, required: ['serie'] } },
+    { name: 'propor_serie',
+      description: 'Propõe definir a série do próximo treino. Não aplica: o usuário confirma.',
+      input_schema: { type: 'object', properties: { serie: serie, motivo: { type: 'string', description: 'Uma frase, com os números que sustentam.' } }, required: ['serie', 'motivo'] } },
+    { name: 'propor_projecao',
+      description: 'Propõe gerar o treino projetado (exercícios, séries e cargas). Sem "serie", usa a série já decidida. Não aplica: o usuário confirma.',
+      input_schema: { type: 'object', properties: { serie: { type: 'string', description: 'Opcional: série a definir e projetar.' } } } },
+    { name: 'propor_ajustes',
+      description: 'Propõe alterações pontuais no treino projetado. O que não for citado fica igual. Não aplica: o usuário confirma.',
+      input_schema: { type: 'object', properties: {
+        acoes: { type: 'array', items: { type: 'object', properties: {
+          acao: { type: 'string', enum: ['substituir', 'adicionar', 'remover', 'alterar', 'mover'] },
+          alvo: { type: 'string', description: 'Nome (ou parte do nome) do exercício no treino projetado.' },
+          novo: { type: 'string', description: 'Nome exato do exercício na Biblioteca (substituir/adicionar).' },
+          sets: { type: 'string' }, weight: { type: 'string' }, rest: { type: 'string' }, obs: { type: 'string' },
+          posicao: { type: 'integer', description: 'Posição, começando em 1 (adicionar/mover).' } },
+          required: ['acao'] } },
+        foco: { type: 'string' }, observacoes: { type: 'string' } },
+        required: ['acoes'] } }
+  ];
+  if ((state.bikeHistory || []).length) {
+    f.splice(3, 0, { name: 'consultar_ciclismo',
+      description: 'Pedais registrados: volume recente, BPM e proximidade com treinos de pernas.',
+      input_schema: { type: 'object', properties: {} } });
+  }
+  return f;
+}
+
+function _chatSerie(label) {
+  var k = String(label || '').trim().toUpperCase();
+  return (state.series || []).find(function(s) { return String(s.label).toUpperCase() === k; }) || null;
+}
+
+// Devolve { texto, status, erro }. `status` é o que aparece na tela enquanto a consulta roda.
+function _chatExecutarFerramenta(nome, input) {
+  input = input || {};
+  var s, dec;
+  if (nome === 'consultar_historico') {
+    var n = Math.max(1, Math.min(30, parseInt(input.n, 10) || 8));
+    var lab = input.serie ? (_chatSerie(input.serie) || {}).label : null;
+    if (input.serie && !lab) return { texto: 'Série "' + input.serie + '" não existe.', erro: true, status: 'consultando histórico\u2026' };
+    return { texto: _textoHistorico(n, lab), status: 'consultando histórico' + (lab ? ' de ' + lab : '') + '\u2026' };
+  }
+  if (nome === 'consultar_progressao') {
+    var labP = input.serie ? (_chatSerie(input.serie) || {}).label : null;
+    return { texto: _textoProgressaoCargas(120, 8, labP) || 'Sem cargas registradas.', status: 'consultando progressão de carga\u2026' };
+  }
+  if (nome === 'consultar_core') return { texto: _textoCore(120, 8) || 'Sem registros de core.', status: 'consultando core\u2026' };
+  if (nome === 'consultar_ciclismo') return { texto: _textoBike(120, 10) || 'Nenhum pedal registrado.', status: 'consultando ciclismo\u2026' };
+  if (nome === 'consultar_biblioteca') {
+    s = _chatSerie(input.serie);
+    if (!s) return { texto: 'Série "' + (input.serie || '') + '" não existe. Séries: ' + _seriesCadastradasTexto(), erro: true, status: 'consultando Biblioteca\u2026' };
+    var linhas = _catalogoDaSessao(s).map(function(e) {
+      var ex = _cargaExecutada(e.name);
+      return '- ' + e.name + ' | ' + ((ex && ex.sets) || e.sets || '?') + ' | ' + ((ex && ex.weight) || e.weight || '?') +
+             (ex ? ' (executado em ' + new Date(ex.data).toLocaleDateString('pt-BR') + ')' : ' (nunca registrado)') +
+             (e.rest ? ' | descanso ' + e.rest : '') + (e.isCore ? ' | [core]' : '');
+    });
+    return { texto: 'BIBLIOTECA ' + s.label + ' \u2014 ' + (s.name || '') + ' (+ Core):\n' + (linhas.join('\n') || '(sem exercícios)'),
+             status: 'consultando Biblioteca ' + s.label + '\u2026' };
+  }
+  if (nome === 'propor_serie') {
+    s = _chatSerie(input.serie);
+    if (!s || s.id === 'score') return { texto: 'Série inválida: "' + (input.serie || '') + '".', erro: true };
+    _chatPendente = { tipo: 'decisao', label: s.label, motivo: String(input.motivo || '') };
+    return { texto: 'Proposta mostrada ao usuário, aguardando confirmação. Não diga que já foi aplicada.', status: 'preparando proposta\u2026' };
+  }
+  if (nome === 'propor_projecao') {
+    dec = _serieDecidida();
+    s = input.serie ? _chatSerie(input.serie) : (dec ? _chatSerie(dec.label) : null);
+    if (!s || s.id === 'score') return { texto: input.serie ? 'Série inválida: "' + input.serie + '".' : 'Nenhuma série decidida: informe "serie" ou proponha a série antes.', erro: true };
+    _chatPendente = { tipo: 'projetar', label: s.label, decidir: !dec || dec.label !== s.label };
+    return { texto: 'Proposta mostrada ao usuário, aguardando confirmação. A projeção leva alguns segundos depois de confirmada.', status: 'preparando proposta\u2026' };
+  }
+  if (nome === 'propor_ajustes') {
+    dec = _serieDecidida();
+    if (!dec || !dec.treino) return { texto: 'Não há treino projetado para ajustar.', erro: true };
+    var r = _projInterpretarAcoes(input.acoes || [], dec);
+    // Uma ação inválida derruba o conjunto: aplicar metade de uma troca deixaria o treino sem o
+    // exercício antigo e sem o novo. O erro volta para a IA, que pode corrigir e propor de novo.
+    if (r.erros.length || !r.passos.length) return { texto: 'Nada foi proposto: ' + (r.erros.join('; ') || 'nenhuma ação') + '. Corrija e proponha de novo.', erro: true };
+    _chatPendente = { tipo: 'ajustes', passos: r.passos, extras: { foco: input.foco, observacoes: input.observacoes } };
+    return { texto: 'Proposta mostrada ao usuário, aguardando confirmação:\n' + r.passos.map(function(p) { return '- ' + p.txt; }).join('\n'), status: 'preparando proposta\u2026' };
+  }
+  return { texto: 'Ferramenta desconhecida: ' + nome, erro: true };
+}
+
+// ── STREAMING ───────────────────────────────────────────────────────────────
+// Lê a resposta em eventos (SSE) e reconstrói os blocos — texto, raciocínio e chamadas de
+// ferramenta. Os blocos de raciocínio voltam intactos na rodada seguinte: a API exige isso quando
+// há ferramentas no meio.
+async function _chatStream(body, aoTexto) {
+  var resp = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-api-key': getApiKey(), 'anthropic-version': '2023-06-01',
+               'anthropic-dangerous-direct-browser-access': 'true' },
+    body: JSON.stringify(body)
+  });
+  if (!resp.ok || !resp.body) {
+    var d = null;
+    try { d = await resp.json(); } catch (e) {}
+    return { erro: _motivoFalhaAPI(d) || ('erro HTTP ' + resp.status) };
+  }
+  var leitor = resp.body.getReader(), decod = new TextDecoder(), buf = '';
+  var blocos = [], json = {}, stop = null, uso = { input_tokens: 0, output_tokens: 0 };
+  var processar = function(bruto) {
+    var dados = bruto.split('\n').filter(function(l) { return l.indexOf('data:') === 0; })
+                     .map(function(l) { return l.slice(5).trim(); }).join('');
+    if (!dados) return null;
+    var ev; try { ev = JSON.parse(dados); } catch (e) { return null; }
+    if (ev.type === 'message_start') {
+      var u = ev.message && ev.message.usage;
+      if (u) uso.input_tokens = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
+    } else if (ev.type === 'content_block_start') {
+      blocos[ev.index] = JSON.parse(JSON.stringify(ev.content_block));
+      if (blocos[ev.index].type === 'tool_use') json[ev.index] = '';
+    } else if (ev.type === 'content_block_delta') {
+      var b = blocos[ev.index], dl = ev.delta || {};
+      if (!b) return null;
+      if (dl.type === 'text_delta') { b.text = (b.text || '') + dl.text; aoTexto(dl.text); }
+      else if (dl.type === 'thinking_delta') b.thinking = (b.thinking || '') + dl.thinking;
+      else if (dl.type === 'signature_delta') b.signature = (b.signature || '') + dl.signature;
+      else if (dl.type === 'input_json_delta') json[ev.index] += dl.partial_json || '';
+    } else if (ev.type === 'content_block_stop') {
+      if (json[ev.index] !== undefined) {
+        try { blocos[ev.index].input = json[ev.index] ? JSON.parse(json[ev.index]) : {}; }
+        catch (e) { blocos[ev.index].input = {}; }
+      }
+    } else if (ev.type === 'message_delta') {
+      if (ev.delta && ev.delta.stop_reason) stop = ev.delta.stop_reason;
+      if (ev.usage && ev.usage.output_tokens) uso.output_tokens = ev.usage.output_tokens;
+    } else if (ev.type === 'error') {
+      return _motivoFalhaAPI(ev) || 'erro durante a resposta';
+    }
+    return null;
+  };
+  while (true) {
+    var r = await leitor.read();
+    if (r.done) break;
+    buf += decod.decode(r.value, { stream: true });
+    var i;
+    while ((i = buf.indexOf('\n\n')) >= 0) {
+      var erroEv = processar(buf.slice(0, i));
+      buf = buf.slice(i + 2);
+      if (erroEv) { trackTokenUsage(uso); return { erro: erroEv, blocos: blocos.filter(Boolean), stop: stop }; }
+    }
+  }
+  if (buf.trim()) processar(buf);
+  trackTokenUsage(uso);
+  blocos = blocos.filter(Boolean);
+  if (!stop) return { erro: 'a resposta foi interrompida', blocos: blocos, stop: stop };
+  if (stop === 'max_tokens' && !blocos.some(function(b) { return b.type === 'text' && b.text; })) {
+    return { erro: 'resposta cortada pelo limite de tokens', blocos: blocos, stop: stop };
+  }
+  return { blocos: blocos, stop: stop };
+}
+
+function _chatMensagensAPI(anteriores, pedido) {
+  var msgs = [];
+  anteriores.slice(-_CHAT_HIST_ENVIO).forEach(function(m) {
+    if (!m || !m.text) return;
+    var role = m.role === 'user' ? 'user' : 'assistant';
+    var ult = msgs[msgs.length - 1];
+    if (ult && ult.role === role) ult.content += '\n\n' + m.text;   // a API pede alternância
+    else msgs.push({ role: role, content: m.text });
+  });
+  while (msgs.length && msgs[0].role !== 'user') msgs.shift();
+  if (msgs.length && msgs[msgs.length - 1].role === 'user') msgs[msgs.length - 1].content += '\n\n' + pedido;
+  else msgs.push({ role: 'user', content: pedido });
+  return msgs;
+}
+
+async function _chatTreinoChamarIA(anteriores, pedido) {
+  var system = _sistemaChatTreino();
+  var ferramentas = _chatFerramentas();
+  var messages = _chatMensagensAPI(anteriores, pedido);
+  for (var rodada = 0; rodada <= _CHAT_RODADAS_MAX; rodada++) {
+    var body = { model: _modelo('analise'), max_tokens: 4000, system: system, messages: messages,
+                 tools: ferramentas, stream: true };
+    // Última rodada: ferramentas continuam declaradas (o histórico da pergunta as cita), mas a IA
+    // é obrigada a responder em texto.
+    if (rodada === _CHAT_RODADAS_MAX) body.tool_choice = { type: 'none' };
+    var r = await _chatStream(body, function(delta) {
+      _chatAoVivo.texto += delta;
+      _chatAoVivo.status = 'escrevendo\u2026';
+      _chatAtualizarVivo();
+    });
+    if (r.erro) return { erro: r.erro };
+    if (r.stop !== 'tool_use') return {};
+    var resultados = [];
+    r.blocos.forEach(function(b) {
+      if (b.type !== 'tool_use') return;
+      var x = _chatExecutarFerramenta(b.name, b.input);
+      _chatAoVivo.status = x.status || 'consultando\u2026';
+      _chatAtualizarVivo();
+      resultados.push({ type: 'tool_result', tool_use_id: b.id, content: x.texto, is_error: !!x.erro });
+    });
+    // Sem este aviso, a rodada final (tool_choice none) volta VAZIA quando a IA ainda queria
+    // consultar algo: medido em 11/12/2026, 1 token de saída e nenhum texto.
+    if (rodada + 1 === _CHAT_RODADAS_MAX) {
+      resultados.push({ type: 'text', text: '[Aviso do app: o limite de consultas desta pergunta acabou. ' +
+        'Responda agora, em texto, com o que já tem; se faltar algum dado, diga qual.]' });
+    }
+    if (_chatPendente) renderAgendaLinear();   // a proposta aparece enquanto a IA termina o texto
+    if (_chatAoVivo.texto && !/\n\s*$/.test(_chatAoVivo.texto)) _chatAoVivo.texto += '\n\n';
+    messages = messages.concat([{ role: 'assistant', content: r.blocos }, { role: 'user', content: resultados }]);
+  }
+  return {};
+}
+
+async function _chatTreinoEnviar() {
+  if (_chatEmAndamento) return;
+  var campo = document.getElementById('chat-treino-input');
+  var pedido = campo ? campo.value.trim() : '';
+  if (!pedido) return;
+  if (!getApiKey()) { _projChatAviso('Cadastre a chave da API no Perfil para usar o chat.'); return; }
+  var hist = _chatGarantir();
+  var anteriores = hist.slice();
+  hist.push({ role: 'user', text: pedido });
+  if (hist.length > _CHAT_HIST_MAX) hist.splice(0, hist.length - _CHAT_HIST_MAX);
+  _projChatDraft = '';
+  _projChatAviso('');
+  _chatPendente = null;
+  _chatEmAndamento = true;
+  _chatAoVivo = { texto: '', status: 'pensando\u2026' };
+  saveState();
+  renderAgendaLinear();
+  _chatRolarFim();
+
+  var res;
+  try { res = await _chatTreinoChamarIA(anteriores, pedido); }
+  catch (e) { res = { erro: (e && e.message) ? e.message : 'erro de conexão' }; }
+
+  var texto = ((_chatAoVivo && _chatAoVivo.texto) || '').trim();
+  if (res.erro) texto = (texto ? texto + '\n\n' : '') + '\u26a0 ' + res.erro;
+  _chatEmAndamento = false;
+  _chatAoVivo = null;
+  // Relê: durante a espera o state pode ter sido trocado inteiro (sincronização).
+  _chatGarantir().push({ role: 'assistant', text: texto || '(sem resposta)', proposta: !!_chatPendente });
+  saveState();
+  renderAgendaLinear();
+  _chatRolarFim();
+}
+
+function _chatMarcarAplicado() {
+  var hist = _chatGarantir();
+  for (var i = hist.length - 1; i >= 0; i--) {
+    if (hist[i].role === 'assistant') { hist[i].aplicado = true; return; }
+  }
+}
+
+function aplicarChatPendente() {
+  var p = _chatPendente;
+  if (!p) return;
+  _chatPendente = null;
+  _chatMarcarAplicado();
+  if (p.tipo === 'ajustes') {
+    var extras = p.extras || {};
+    _projMutar(function(tp) {
+      var lista = tp.exercicios;
+      p.passos.forEach(function(x) { x.aplicar(lista); });
+      tp.exercicios = lista;
+      if (extras.foco) tp.foco = extras.foco;
+      if (extras.observacoes) tp.observacoes = extras.observacoes;
+    });
+    toast('Aplicado \u2713');
+  } else if (p.tipo === 'decisao') {
+    _aplicarDecisaoTreino(p.label, p.motivo, 'ia');
+  } else if (p.tipo === 'projetar') {
+    if (p.decidir) _aplicarDecisaoTreino(p.label, '', 'usuario');
+    projetarTreino();
+  }
+}
+
+function descartarChatPendente() {
+  _chatPendente = null;
   renderAgendaLinear();
   toast('Descartado');
 }
 
-// Separa a conversa da ação. O texto vai para a tela sempre; o bloco <<<ACOES só existe quando o
-// modelo decidiu propor mudanças, e é removido do texto exibido — JSON cru na conversa é ruído.
-// Nada é aplicado aqui: as ações viram uma proposta pendente, e quem aplica é você.
-function _projChatAplicarResposta(txt, serie, dec) {
-  var m = txt.match(/<<<ACOES([\s\S]*?)ACOES>>>/);
-  var texto = txt.replace(/<<<ACOES[\s\S]*?ACOES>>>/, '').trim();
-  if (!m) { _projPendente = null; return { texto: texto || txt.trim(), aplicado: false, aviso: '' }; }
-
-  var obj = null;
-  var bruto = m[1].replace(/```json|```/g, '').trim();
-  try { obj = JSON.parse(bruto); } catch (e) {
-    var mm = bruto.match(/[\[{][\s\S]*[\]}]/);
-    if (mm) { try { obj = JSON.parse(mm[0]); } catch (e2) {} }
-  }
-  var acoes = Array.isArray(obj) ? obj : (obj && obj.acoes);
-  if (!acoes || !acoes.length) {
-    _projPendente = null;
-    return { texto: texto, aplicado: false,
-             aviso: 'Veio um bloco de ações que eu não consegui ler — nada foi alterado.' };
-  }
-
-  var r = _projInterpretarAcoes(acoes, dec);
-  if (r.erros.length) {
-    // Uma ação inválida derruba o conjunto: aplicar metade de uma troca deixa o treino sem o
-    // exercício antigo e sem o novo, que foi exatamente o estrago de 17/08.
-    _projPendente = null;
-    return { texto: texto, aplicado: false,
-             aviso: 'Não apliquei nada. ' + r.erros.join('; ') + '.' };
-  }
-  _projPendente = { passos: r.passos, extras: { foco: obj && obj.foco, observacoes: obj && obj.observacoes } };
-  return { texto: texto || 'Proponho as alterações abaixo.', aplicado: false, aviso: '' };
-}
 
 function renderProximoTreino() {
   var el = document.getElementById('proximo-treino');
@@ -6048,6 +6289,7 @@ function renderProximoTreino() {
       '<div style="padding:0 16px 12px;display:flex;flex-direction:column;gap:3px">' + rodape + '</div>' +
       _painelProjecao(dec) +
       '<div style="padding:0 16px 14px;display:flex;gap:8px;flex-wrap:wrap">' + botoes + '</div>' +
+      _painelChatTreino(dec) +
     '</div>';
 }
 
@@ -6211,9 +6453,11 @@ function _bikeHistoricoCompleto() {
   });
 }
 
-function _textoHistorico(n) {
+function _textoHistorico(n, serie) {
   if (isNaN(n) || n < 1) n = 20;
-  var hist = _historicoCompleto().slice(0, n);
+  var hist = _historicoCompleto();
+  if (serie) hist = hist.filter(function(h) { return h.serieLabel === serie; });
+  hist = hist.slice(0, n);
   if (!hist.length) return 'Sem histórico registrado ainda.';
   return 'HISTÓRICO DE TREINOS (' + hist.length + ' sessões, mais recente primeiro):\n' +
     hist.map(function(h) {
@@ -6239,7 +6483,7 @@ function _textoHistorico(n) {
 // O historico cru ja contem esses numeros, mas espalhados por sessao e em ordem invertida:
 // para enxergar que a puxada saiu de 60 e travou em 65 ha tres sessoes, o modelo teria de
 // reconstruir a serie temporal sozinho. Entregar pronto elimina esse trabalho — e o erro.
-function _textoProgressaoCargas(maxSessoes, maxPontos) {
+function _textoProgressaoCargas(maxSessoes, maxPontos, serie) {
   maxSessoes = maxSessoes || 40;
   maxPontos = maxPontos || 6;
   var hist = _historicoCompleto().slice(0, maxSessoes);
@@ -6268,6 +6512,7 @@ function _textoProgressaoCargas(maxSessoes, maxPontos) {
   });
   var blocos = [];
   Object.keys(porSerie).sort().forEach(function(lab) {
+    if (serie && lab !== serie) return;
     var exs = porSerie[lab];
     var linhas = Object.keys(exs).map(function(nome) {
       var pts = exs[nome].slice(-maxPontos);
@@ -19817,7 +20062,7 @@ function _limparConflito() {
 //   Migracoes    - flag ligada em qualquer lado vale.
 //   Demais       - iguais passam; diferentes viram pergunta, e so ELES ficam em jogo na escolha.
 // Sem pergunta pendente, a mescla e aplicada e enviada sozinha.
-var _MESCLA_TRANSITORIOS = ['proximoDecidido', 'pedalHoje', 'planoChatHistory', 'planoChatMessages'];
+var _MESCLA_TRANSITORIOS = ['proximoDecidido', 'pedalHoje', 'planoChatHistory', 'planoChatMessages', 'chatTreino'];
 var _MESCLA_UNIAO_OBJ = ['exExplanations', '_migrations'];
 var _mesclasSeguidas = 0;
 
