@@ -916,7 +916,7 @@ if (window.supabase) window._supabaseCreateClient = window.supabase.createClient
   <div class="header-brand">
     <div class="logo">TREINO</div>
     <div class="header-meta">
-      <span class="header-version">v0.9.2.43</span>
+      <span class="header-version">v0.9.2.44</span>
       <span id="dbStamp" title="Última atualização dos dados">⟳ —</span>
     </div>
   </div>
@@ -1212,30 +1212,6 @@ function loadState() {
 }
 
 var STORAGE_KEY = 'treino_app_v1';
-
-function sanitizePlanoTipos(plano) {
-  if (!plano || !plano.semanas) return;
-  plano.semanas.forEach(function(sem) {
-    (sem.dias || sem.agenda || []).forEach(function(d) {
-      // Clean AI-generated status text from orientacao
-      if (d.orientacao) {
-        d.orientacao = d.orientacao
-          .replace(/Dia perdido\./gi, '')
-          .replace(/\[conclu[ií]do\]/gi, '')
-          .replace(/\[perdido\]/gi, '')
-          .replace(/\[ausente\]/gi, '')
-          .trim();
-      }
-      if (d.serie && d.serie !== 'descanso') {
-        d.tipo = 'treino';
-      } else if (d.tipo === 'bike') {
-        // preserve bike tipo
-      } else {
-        d.tipo = (d.orientacao && /aer[oó]b/i.test(d.orientacao)) ? 'aerobico' : 'recuperacao';
-      }
-    });
-  });
-}
 
 let state = loadState();
 let currentTab = 'workout-s1';
@@ -1990,17 +1966,6 @@ function editHistoryDataAplicar(id, tipo) {
             : camposEd[c] ? _lim(el.value, camposEd[c])
             : (el.value || '').trim();
     });
-    // O registro do historico e uma COPIA do que estava em diasBike. Editar so o historico
-    // deixaria o card da agenda mostrando os valores antigos, entao o dia de origem tambem e
-    // atualizado quando ainda existe (ride de ciclo anterior nao tem diasBike vivo).
-    // O plano de origem e o do CICLO a que o registro pertence. Usar state.plano sempre
-    // significaria, ao editar um ride arquivado, escrever num dia do ciclo ATUAL que por acaso
-    // tivesse a mesma chave (sem1_Segunda existe em todo ciclo) — corrompendo dado alheio.
-    var planoOrigem = achado.ciclo ? achado.ciclo.plano : state.plano;
-    if (it.dayKey && planoOrigem && planoOrigem.diasBike && planoOrigem.diasBike[it.dayKey]) {
-      var orig = planoOrigem.diasBike[it.dayKey];
-      Object.keys(camposEd).forEach(function(c) { orig[c] = it[c]; });
-    }
   }
 
   saveState();
@@ -2830,6 +2795,7 @@ function _normalizarModeloContinuo() {
     funde(state.bikeHistory, c.bikeHistory);
   });
   if (state.ciclos !== undefined) { delete state.ciclos; mexeu = true; }
+  CAMPOS_ABANDONADOS.forEach(function(f) { if (state[f] !== undefined) { delete state[f]; mexeu = true; } });
   [state.history, state.bikeHistory].forEach(function(lista) {
     lista.forEach(function(x) { if (x && x._ciclo !== undefined) { delete x._ciclo; mexeu = true; } });
     if (mexeu) lista.sort(function(a, b) { return new Date(b.date || 0).getTime() - new Date(a.date || 0).getTime(); });
@@ -12088,18 +12054,6 @@ function aplicarDuplicatasSelecionadas(inicio, fim) {
   var renameMap = {}; // acumula {nomeAntigo.toLowerCase() → nomeNovo} para reconciliação retroativa
   function processarProximo() {
     if (processados >= selecionados.length) {
-      // Reconciliar diasExpandidos retroativamente com todos os renomes acumulados
-      if (state.plano && state.plano.diasExpandidos && Object.keys(renameMap).length > 0) {
-        Object.values(state.plano.diasExpandidos).forEach(function(dia) {
-          if (!dia || !dia.exercicios) return;
-          dia.exercicios.forEach(function(ex) {
-            if (ex.nome) {
-              var novoNome = renameMap[ex.nome.toLowerCase()];
-              if (novoNome) ex.nome = novoNome;
-            }
-          });
-        });
-      }
       // Remove processed pairs (in reverse order to preserve indices)
       var idxParaRemover = selecionados.map(function(s) { return s.idx; }).sort(function(a,b) { return b-a; });
       idxParaRemover.forEach(function(idx) {
@@ -12179,18 +12133,6 @@ function aplicarDuplicatasSelecionadas(inicio, fim) {
             serieDestino.exercises.push({ id: uid(), name: nomeEscolhido, sets: '3x10', weight: '—', rest: '', status: 'undone', skippedLast: false, isCore: false });
           }
         }
-      }
-
-      // Update agenda (diasExpandidos) — rename exercises in expanded days
-      if (state.plano && state.plano.diasExpandidos) {
-        Object.values(state.plano.diasExpandidos).forEach(function(dia) {
-          if (!dia || !dia.exercicios) return;
-          dia.exercicios.forEach(function(ex) {
-            if (ex.nome && oldNames.indexOf(ex.nome.toLowerCase()) !== -1) {
-              ex.nome = nomeEscolhido;
-            }
-          });
-        });
       }
 
       // Migrate exExplanations cache — transfer explanation to new name, remove old keys
@@ -13562,7 +13504,6 @@ var _pendingUndoLabel = null;
 function pushUndo(label) {
   // Called BEFORE a mutation — saves current state as snapshot
   try {
-    if (state.plano) sanitizePlanoTipos(state.plano);
     var snapshot = JSON.parse(JSON.stringify(state));
     undoStack.push({ label: label || 'Ação', snapshot: snapshot });
     if (undoStack.length > UNDO_MAX) undoStack.shift();
@@ -13631,20 +13572,27 @@ function openDB(cb) {
 // A lista e por CAMPO, nunca por nome de funcao: o mesmo saveState() e chamado por acao de
 // tela e por acao de dado, entao so o campo diz de qual dos dois se trata.
 var UI_FIELDS = [
-  '_agendaOpenCards',          // quais cards/chats estao expandidos na agenda
   'lastBibTab',                // ultima aba aberta da Biblioteca
-  'planoSemana',               // posicao de navegacao no plano
-  'planoDia',                  // idem
   '_bikeCorrenteSelecionada',  // corrente selecionada na aba Bike (seletor de visualizacao)
-  '_pendingCicloDataInicio',   // fluxo pela metade: nao faz sentido impor ao outro aparelho
-  '_pendingPrimeiroTreino',
   '_duplicatasPendentes',
   '_syncLog'                   // diario de sincronizacao: e DESTE aparelho, nao do dado
+];
+
+// Campos do modelo de ciclos, removido do código na v0.9.2.43. Nenhuma linha os lê mais: o
+// plano de N semanas (com 5 cópias de desfazer, chat por dia e dias expandidos), o chat geral
+// antigo e a navegação do plano. Somavam mais da metade do dado sincronizado.
+// Saem do state no boot e na importação (_normalizarModeloContinuo) e nunca viajam: um aparelho
+// com versão antiga que ainda os tenha não consegue devolvê-los à nuvem por este app, e a
+// mescla não os trata como divergência — senão abriria uma pergunta sobre dado morto.
+var CAMPOS_ABANDONADOS = [
+  'plano', 'planoRascunho', 'planoInicio', 'planoChatHistory', 'planoChatMessages',
+  'planoSemana', 'planoDia', '_pendingCicloDataInicio', '_pendingPrimeiroTreino', '_agendaOpenCards'
 ];
 
 function stripUIFields(o) {
   if (!o) return o;
   UI_FIELDS.forEach(function(f) { delete o[f]; });
+  CAMPOS_ABANDONADOS.forEach(function(f) { delete o[f]; });
   delete o._syncBase;   // ancora: metadado de aparelho, nunca viaja
   return o;
 }
@@ -13821,7 +13769,7 @@ function _limparConflito() {
 //   Migracoes    - flag ligada em qualquer lado vale.
 //   Demais       - iguais passam; diferentes viram pergunta, e so ELES ficam em jogo na escolha.
 // Sem pergunta pendente, a mescla e aplicada e enviada sozinha.
-var _MESCLA_TRANSITORIOS = ['proximoDecidido', 'pedalHoje', 'planoChatHistory', 'planoChatMessages', 'chatTreino'];
+var _MESCLA_TRANSITORIOS = ['proximoDecidido', 'pedalHoje', 'chatTreino'];
 var _MESCLA_UNIAO_OBJ = ['exExplanations', '_migrations'];
 var _mesclasSeguidas = 0;
 
@@ -13923,8 +13871,7 @@ function _mesclarOdometro(base, outro) {
   return { odo: odo, pendente: naoRide || resto(base) !== resto(outro) };
 }
 
-var _ROTULO_CAMPO = { perfil: 'Perfil', plano: 'Plano antigo', planoRascunho: 'Plano antigo',
-                      planoInicio: 'Plano antigo', ciclos: 'Ciclos' };
+var _ROTULO_CAMPO = { perfil: 'Perfil', ciclos: 'Ciclos' };
 
 // `preferido` decide os campos que divergiram de verdade; `outro` contribui registros e o que
 // for unanime. Devolve o estado unido, a lista do que precisaria de escolha e o que veio do outro.
@@ -14098,7 +14045,6 @@ function saveState(fromCloud, undoLabel) {
       pushUndo(undoLabel);
     }
   }
-  if (state.plano) sanitizePlanoTipos(state.plano);
 
   // O carimbo passa a responder "o dado mudou?", nao "alguem gravou?". Trocar de aba, abrir um
   // card ou navegar no plano gera gravacao (o espelho local tem de guardar isso) mas NAO
