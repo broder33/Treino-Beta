@@ -916,7 +916,7 @@ if (window.supabase) window._supabaseCreateClient = window.supabase.createClient
   <div class="header-brand">
     <div class="logo">TREINO</div>
     <div class="header-meta">
-      <span class="header-version">v0.9.2.45</span>
+      <span class="header-version">v0.9.2.46</span>
       <span id="dbStamp" title="Última atualização dos dados">⟳ —</span>
     </div>
   </div>
@@ -2668,15 +2668,19 @@ function buildPerfilTexto() {
       ? '- REGRAS ABSOLUTAS: bike NUNCA em dia ' + pern + ' (pernas). Sábado e Domingo são elegíveis para bike. Tendão patelar direito: sem sprints, cadência alta.\n'
       : '- REGRAS ABSOLUTAS: Sábado e Domingo são elegíveis para bike. Tendão patelar direito: sem sprints, cadência alta.\n') +
     '- Bike antes da musculação: reduza intensidade da musculação. Bike após ' + outras.join('/') + ': Z2 apenas, nunca Z4.\n' +
-    (pern
-      ? '- "' + pern + ' trocado por bike": usuário troca o dia ' + pern + ' por bike — pode SUBSTITUIR (' + pern + ' descartado, sem relocação) ou RELOCAR (' + pern + ' vai para outro dia). Pode combinar com ' + outras.join('/') + ' no mesmo dia.\n'
-      : '') +
     (p.bikeObs ? '- Obs ciclismo: ' + p.bikeObs + '\n' : '');
     // bikeCtx aparecia AQUI tambem, alem de logo acima do bloco CICLISMO: o mesmo paragrafo
     // entrava duas vezes em todo prompt. Bug do modelo de ciclos, nao da migracao.
 }
 
 
+// System prompt de AVALIAR e PROJETAR (v0.9.2.46). Até a v45 ele carregava, depois das séries,
+// o manual do chat geral antigo: "capacidades" (responder em texto, JSON de modificações da
+// Biblioteca, orientação de pedal), regra de formato e o protocolo de pedir dados por JSON
+// ({"tool":"get_historico"}). Nenhum dos dois pedidos usa nada disso — cada um diz o formato que
+// quer, e os dados já vão no próprio pedido — e o protocolo chegava a oferecer uma resposta que
+// nenhum dos dois sabe ler. Também saiu o aviso "não existe plano": explicava a ausência de
+// algo que a IA não vê em lugar nenhum.
 function getPLANO_SYSTEM() {
   var hoje = new Date();
   var hojeStr = hoje.toLocaleDateString('pt-BR', {weekday:'long', day:'2-digit', month:'2-digit', year:'numeric'});
@@ -2697,28 +2701,7 @@ ${hojeContexto}
 
 ${buildPerfilTexto()}
 ${blocoRotacao}${blocoCadencia}
-SÉRIES CADASTRADAS: ${_seriesCadastradasTexto()}
-
-IMPORTANTE — NÃO EXISTE PLANO:
-Não há plano de N dias, nem semanas, nem dias numerados. Existe uma FILA de séries e um histórico. O próximo treino é o que vier depois do último registrado, e ele não tem data — acontece quando acontecer. Periodização se expressa em relação ao histórico ("nas últimas 6 sessões de A a carga não subiu"), nunca em "Dia 12" ou "Semana 3".
-
-CAPACIDADES:
-
-1. ORIENTAR O PRÓXIMO TREINO
-Responda em TEXTO: foco, intensidade alvo, cargas concretas por exercício e o que observar na execução. NÃO retorne JSON de plano — não existe onde gravá-lo.
-
-2. MODIFICAR EXERCÍCIOS DE UMA SÉRIE (Biblioteca)
-{"modificacoes":{"serieLabel":"A","acoes":[{"tipo":"substituir","de":"nome","por":"novo","sets":"3x8","weight":"20kg"},{"tipo":"alterar","nome":"nome","sets":"4x6","weight":"25kg"},{"tipo":"remover","nome":"nome"},{"tipo":"adicionar","nome":"novo","sets":"3x10","weight":"15kg","posicao":2}]}}
-
-3. CICLISMO
-Oriente o ride em texto — zona, duração, o que evitar. Zonas: Z2=confortável (frases completas), Z3=moderado (frases curtas), Z4=forte (palavras isoladas). Meta ~4 rides/semana: Z2 (3x) + Z4 (1x em dia leve). Tendão patelar direito: sem sprints, cadência alta. NÃO prescreva ride "para o dia X do plano": não há dias de plano, e a decisão de pedalar é do usuário conforme o tempo e o clima.
-
-4. CONVERSA NORMAL — responda em português, direto e técnico.
-
-REGRA DE FORMATO: quando retornar JSON, retorne APENAS o JSON — sem texto antes, sem texto depois, sem markdown. Se precisar explicar, faça em mensagem separada antes do JSON.
-
-
-${getToolsInstrucoes()}`;
+SÉRIES CADASTRADAS: ${_seriesCadastradasTexto()}`;
 }
 
 // Core NAO pertence a nenhuma serie: ele e transversal a A/B/C/D. A deteccao estava enterrada
@@ -2985,7 +2968,7 @@ function _textoRotacao() {
     };
 
     var l = [];
-    l.push('ESTADO DA ROTAÇÃO (modelo contínuo — a posição é derivada do histórico, não há plano de semanas):');
+    l.push('ESTADO DA ROTAÇÃO (a posição é derivada do histórico):');
     l.push('  Fila principal: ' + (rot.fila.length ? rot.fila.join(' → ') : '(vazia)'));
     if (rot.intercaladas.length) {
       l.push('  Intercaladas: ' + rot.intercaladas.map(function(ic) {
@@ -3056,8 +3039,6 @@ function _textoRotacao() {
     l.push('  - NÃO proponha meio-termo (pernas leve, volume reduzido, sem excêntrico): histórico de tendão patelar direito desaconselha. Ou pernas cheio, ou pedal.');
     l.push('  - Em dia de pedal, ' + _rotulosSeries(p.labelPernas).join('/') + ' são a alternativa: praticamente não tocam quadríceps, glúteo, posterior e panturrilha. Não há treino a inventar — são os que já existem.');
     l.push('  - Se os adiamentos estiverem se acumulando (muitos dias sem pernas), APONTE isso e sugira abrir uma noite sem pedal. A decisão é do usuário; não a tome por ele.');
-    l.push('');
-    l.push('O plano de N dias está em eliminação e NÃO governa mais o que vem a seguir — quem determina o próximo treino é a rotação acima. Só trate do plano se o usuário pedir explicitamente.');
 
     return l.join('\n');
   } catch (e) {
@@ -4956,7 +4937,7 @@ function _textoCadencia(janela) {
     }).length;
 
     var l = [];
-    l.push('CADÊNCIA DE TREINO (últimos ' + janela + ' dias — no modelo contínuo não há plano a cumprir, então não existe percentual de aderência):');
+    l.push('CADÊNCIA DE TREINO (últimos ' + janela + ' dias):');
     l.push('  Musculação: ' + sessoes.length + ' sessões (' + porSemana + '/semana) · últimos 30 dias: ' + ult30);
     if (mediana !== null) {
       l.push('  Intervalo entre sessões: mediana ' + mediana + ' dia(s), maior ' + maior + ' dia(s)');
@@ -4985,21 +4966,6 @@ function _textoCadencia(janela) {
   } catch (e) {
     return '';
   }
-}
-
-function getToolsInstrucoes() {
-  // Ferramentas que so existem no modelo de ciclos ficam de fora depois da migracao: oferecer
-  // get_plano_macro sem plano, ou get_ciclo_anterior sem ciclos, faz o modelo gastar uma rodada
-  // de API para receber "Nenhum plano ativo." — e pior, sugere que o conceito ainda existe.
-  return `
-ACESSO A DADOS SOB DEMANDA:
-Você tem acesso a dados do app mas NÃO os recebe automaticamente — solicite apenas quando necessário.
-Para solicitar dados, retorne SOMENTE o JSON de tool request (nada mais na mensagem):
-- Histórico de treinos: {"tool":"get_historico","n":20} (n é o número de sessões)
-- Exercícios de uma série: {"tool":"get_serie","label":"A"}
-- Dados de ciclismo: {"tool":"get_bike"}
-O app resolverá a solicitação e enviará os dados. Então responda normalmente.
-REGRA: solicite dados apenas quando a pergunta do usuário realmente exigir. Não solicite por precaução.`;
 }
 
 // ═══ CONTEXTO DE TREINO — FONTE ÚNICA (v0.9.1.97) ═══
@@ -12617,7 +12583,7 @@ function escHtml(s) {
 
 function resetData() {
   openModal('RESETAR TODOS OS DADOS', [
-    { label: '⚠️ ATENÇÃO: Esta ação apaga todos os seus exercícios, histórico, perfil e plano gerado pela IA. Esta ação não pode ser desfeita.', key: '_', type: 'hidden', placeholder: '' }
+    { label: '⚠️ ATENÇÃO: Esta ação apaga todos os seus exercícios, histórico e perfil. Esta ação não pode ser desfeita.', key: '_', type: 'hidden', placeholder: '' }
   ], function() {
     state = JSON.parse(JSON.stringify(DEFAULT_DATA));
     state._version = DATA_VERSION;
