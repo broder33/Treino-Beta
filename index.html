@@ -916,7 +916,7 @@ if (window.supabase) window._supabaseCreateClient = window.supabase.createClient
   <div class="header-brand">
     <div class="logo">TREINO</div>
     <div class="header-meta">
-      <span class="header-version">v0.9.2.44</span>
+      <span class="header-version">v0.9.2.45</span>
       <span id="dbStamp" title="Última atualização dos dados">⟳ —</span>
     </div>
   </div>
@@ -4489,10 +4489,13 @@ function renderProximoTreino() {
         : linha('var(--muted)', dec.origem === 'ia' ? 'Sugerido pela avaliação.' : 'Escolhido por você.')) +
       (cargaPedal ? linha('var(--bike-chuva)', '\ud83d\udeb2 ' + escHtml(cargaPedal)) : '');
     var tp = dec.treino;
+    var projetando = state._projecaoPendente && state._projecaoPendente.label === dec.label;
     if (tp) rodape += linha('var(--accent)', '\u25b8 ' + escHtml(tp.foco || 'Treino projetado'));
+    if (projetando) rodape += linha('var(--accent)', '\u23f3 Projetando no servidor \u2014 pode bloquear o celular ou fechar o app.');
     botoes =
       acao('abrirRegistroTreino()', '\u2b24 REGISTRAR ' + escHtml(dec.label)) +
-      (tp ? acao('projetarTreino()', '\u21ba REPROJETAR', 'var(--accent)')
+      (projetando ? '<button class="agenda-action-btn" disabled style="flex:1;min-width:132px;opacity:.6">\u23f3 PROJETANDO\u2026</button>'
+          : tp ? acao('projetarTreino()', '\u21ba REPROJETAR', 'var(--accent)')
           : acao('projetarTreino()', '\u2726 PROJETAR TREINO', 'var(--accent)')) +
       acao('limparDecisaoTreino()', '\u21ba REABRIR', 'var(--muted)');
   } else {
@@ -5116,73 +5119,182 @@ async function projetarTreino() {
     'Inclua "rest" (descanso entre séries) em cada um.\n\n' +
     _notacaoCargas() + '\n\n' + _contextoTreino();
 
+  var pedido = { model: _modelo('analise'), max_tokens: 8000,
+                 system: getPLANO_SYSTEM(), messages: [{ role: 'user', content: msg }] };
+
+  // No servidor quando há sessão: a chamada sobrevive a celular bloqueado e app fechado.
+  // Sem sessão (ou se a função falhar ao receber o pedido), o caminho direto de antes.
+  if (await _projetarNoServidor(pedido, dec.label)) return;
+
   toast('Projetando…');
   try {
     var resp = await _fetchAnthropic({
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': getApiKey(),
                  'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
-      body: JSON.stringify({ model: _modelo('analise'), max_tokens: 8000,
-                             system: getPLANO_SYSTEM(), messages: [{ role: 'user', content: msg }] })
+      body: JSON.stringify(pedido)
     });
     var data = await resp.json();
-    var txt = _textoResposta(data) || '';
-    var lim = txt.replace(/```json|```/g, '').trim();
-    var obj = null;
-    try { obj = JSON.parse(lim); } catch (e) {
-      var m = lim.match(/\{[\s\S]*\}/);
-      if (m) { try { obj = JSON.parse(m[0]); } catch (e2) {} }
-    }
-    var tp = obj && obj.treinoProjetado;
-    if (!tp || !tp.exercicios || !tp.exercicios.length) { toast(_motivoFalhaAPI(data) ? 'Falha na IA: ' + _motivoFalhaAPI(data) : 'Não consegui interpretar a projeção'); return; }
-
-    // Guarda so o que casa com a Biblioteca. Exercicio inventado pelo modelo nao entra: o
-    // registro grava o que existe na serie, e um nome solto viraria carga orfa.
-    //
-    // Aqui o descarte CONTINUA (ao contrário do chat, que aborta): a projeção é uma proposta nova
-    // e inteira — jogar as oito fora porque uma não bateu deixaria você sem treino nenhum. O chat
-    // aborta porque lá o alvo é um treino que JÁ existe, e aplicar pela metade o mutila.
-    // O que muda é o silêncio: o descartado passa a ser nomeado na tela, com o lugar dele.
-    var porNome = {};
-    exs.forEach(function(e) { porNome[String(e.name || '').trim().toLowerCase()] = true; });   // exs já inclui core
-    var recusados = tp.exercicios.filter(function(x) {
-      return x && x.nome && !porNome[String(x.nome).trim().toLowerCase()];
-    }).map(function(x) { return String(x.nome).trim(); });
-    var itens = tp.exercicios.filter(function(x) {
-      return x && x.nome && porNome[String(x.nome).trim().toLowerCase()];
-    }).map(function(x) {
-      return { nome: String(x.nome).trim(), sets: x.sets || '', weight: x.weight || '',
-               rest: x.rest || '', obs: x.obs || '' };
-    });
-    if (!itens.length) {
-      _projChatAviso('A projeção não bateu com a Biblioteca. Nenhum destes existe no catálogo de ' +
-                     dec.label + ' + Core: ' + (recusados.join('; ') || '\u2014') + '.');
-      return;
-    }
-    if (recusados.length) {
-      _projChatAviso('Projetei ' + itens.length + ' exercício' + (itens.length === 1 ? '' : 's') +
-        '. Deixei de fora, por não estar' + (recusados.length === 1 ? '' : 'em') +
-        ' no catálogo de ' + dec.label + ' + Core: ' + _ondeEstaNaBiblioteca(recusados).join('; ') + '.');
-    }
-    // Rede de seguranca visivel: se voltar o catalogo inteiro, o usuario fica sabendo na hora em
-    // vez de descobrir abrindo um treino de 16 exercicios.
-    if (itens.length > 10) toast('Atenção: projeção com ' + itens.length + ' exercícios');
-
-    pushUndo('Projetar treino');
-    state.proximoDecidido.treino = {
-      foco: tp.foco || '', observacoes: tp.observacoes || '',
-      exercicios: itens, em: new Date().toISOString()
-    };
-    saveState();
-    renderAgendaLinear();
-    toast('Treino projetado \u2713');
+    _aplicarRespostaProjecao(data, dec.label);
   } catch (e) {
     toast('Erro ao projetar: ' + (e && e.message ? e.message : 'desconhecido'));
   }
 }
 
+// Interpreta a resposta da IA e grava a projeção. Serve aos dois caminhos — direto e servidor —
+// e por isso recebe o rótulo pedido: a resposta do servidor pode chegar depois de a série ter
+// mudado (reabriu, escolheu outra, registrou), e aí ela não vale mais.
+function _aplicarRespostaProjecao(data, label) {
+  var dec = _serieDecidida();
+  if (!dec || dec.label !== label) {
+    toast('Projeção de ' + label + ' descartada: o próximo treino mudou');
+    return false;
+  }
+  var serie = (state.series || []).find(function(x) { return x.label === dec.label; });
+  var exs = serie ? _catalogoDaSessao(serie) : [];
+  var txt = _textoResposta(data) || '';
+  var lim = txt.replace(/```json|```/g, '').trim();
+  var obj = null;
+  try { obj = JSON.parse(lim); } catch (e) {
+    var m = lim.match(/\{[\s\S]*\}/);
+    if (m) { try { obj = JSON.parse(m[0]); } catch (e2) {} }
+  }
+  var tp = obj && obj.treinoProjetado;
+  if (!tp || !tp.exercicios || !tp.exercicios.length) { toast(_motivoFalhaAPI(data) ? 'Falha na IA: ' + _motivoFalhaAPI(data) : 'Não consegui interpretar a projeção'); return false; }
 
- // dayKey -> draft text
+  // Guarda so o que casa com a Biblioteca. Exercicio inventado pelo modelo nao entra: o
+  // registro grava o que existe na serie, e um nome solto viraria carga orfa.
+  //
+  // Aqui o descarte CONTINUA (ao contrário do chat, que aborta): a projeção é uma proposta nova
+  // e inteira — jogar as oito fora porque uma não bateu deixaria você sem treino nenhum. O chat
+  // aborta porque lá o alvo é um treino que JÁ existe, e aplicar pela metade o mutila.
+  // O que muda é o silêncio: o descartado passa a ser nomeado na tela, com o lugar dele.
+  var porNome = {};
+  exs.forEach(function(e) { porNome[String(e.name || '').trim().toLowerCase()] = true; });   // exs já inclui core
+  var recusados = tp.exercicios.filter(function(x) {
+    return x && x.nome && !porNome[String(x.nome).trim().toLowerCase()];
+  }).map(function(x) { return String(x.nome).trim(); });
+  var itens = tp.exercicios.filter(function(x) {
+    return x && x.nome && porNome[String(x.nome).trim().toLowerCase()];
+  }).map(function(x) {
+    return { nome: String(x.nome).trim(), sets: x.sets || '', weight: x.weight || '',
+             rest: x.rest || '', obs: x.obs || '' };
+  });
+  if (!itens.length) {
+    _projChatAviso('A projeção não bateu com a Biblioteca. Nenhum destes existe no catálogo de ' +
+                   dec.label + ' + Core: ' + (recusados.join('; ') || '—') + '.');
+    return false;
+  }
+  if (recusados.length) {
+    _projChatAviso('Projetei ' + itens.length + ' exercício' + (itens.length === 1 ? '' : 's') +
+      '. Deixei de fora, por não estar' + (recusados.length === 1 ? '' : 'em') +
+      ' no catálogo de ' + dec.label + ' + Core: ' + _ondeEstaNaBiblioteca(recusados).join('; ') + '.');
+  }
+  // Rede de seguranca visivel: se voltar o catalogo inteiro, o usuario fica sabendo na hora em
+  // vez de descobrir abrindo um treino de 16 exercicios.
+  if (itens.length > 10) toast('Atenção: projeção com ' + itens.length + ' exercícios');
+
+  pushUndo('Projetar treino');
+  state.proximoDecidido.treino = {
+    foco: tp.foco || '', observacoes: tp.observacoes || '',
+    exercicios: itens, em: new Date().toISOString()
+  };
+  saveState();
+  renderAgendaLinear();
+  toast('Treino projetado ✓');
+  return true;
+}
+
+// ═══ PROJEÇÃO NO SERVIDOR (v0.9.2.45) ═══
+// A projeção levava dezenas de segundos dentro da página. No celular, bloquear a tela suspende a
+// página, a conexão cai e a resposta — já paga — se perdia. Agora o pedido vai para a Edge
+// Function `ia-segundo-plano`, que responde na hora com um id, chama a IA no servidor e grava a
+// resposta na tabela `projecoes`. O app só acompanha: a cada poucos segundos enquanto aberto, e
+// de novo ao voltar para a tela (ou ao abrir o app). Nada é chamado duas vezes.
+//
+// O pedido pendente é deste APARELHO (`_projecaoPendente`, campo de tela, não sincroniza): quem
+// pediu é quem aplica, e a aplicação sincroniza o treino projetado normalmente.
+var _IA_SERVIDOR = 'ia-segundo-plano';
+var _PROJ_POLL_MS = 4000;
+// Limite de espera: a função tem 150 s de relógio no plano gratuito do Supabase. Passado isso
+// sem resposta, ela não vai mais chegar.
+var _PROJ_LIMITE_MS = 180000;
+var _projTimer = null;
+
+async function _projetarNoServidor(pedido, label) {
+  var db = getSbClient();
+  if (!db || !_supabaseUser) return false;
+  try {
+    var r = await db.functions.invoke(_IA_SERVIDOR, { body: { chave: getApiKey(), pedido: pedido, rotulo: label } });
+    if (r.error || !r.data || !r.data.id) {
+      console.warn('ia-segundo-plano:', r.error);
+      _logSync('projeção no servidor falhou', (r.error && r.error.message) || 'sem id');
+      return false;
+    }
+    state._projecaoPendente = { id: r.data.id, label: label, em: new Date().toISOString() };
+    saveState();
+    renderAgendaLinear();
+    toast('Projetando no servidor — pode bloquear o celular');
+    _acompanharProjecao();
+    return true;
+  } catch (e) {
+    console.warn('ia-segundo-plano:', e);
+    return false;
+  }
+}
+
+function _encerrarProjecaoPendente(id) {
+  if (state._projecaoPendente && state._projecaoPendente.id === id) delete state._projecaoPendente;
+  saveState();
+  renderAgendaLinear();
+  var db = getSbClient();
+  if (db) db.from('projecoes').delete().eq('id', id).then(function() {}, function() {});
+}
+
+async function _acompanharProjecao() {
+  if (_projTimer) { clearTimeout(_projTimer); _projTimer = null; }
+  var pend = state._projecaoPendente;
+  if (!pend) return;
+  var db = getSbClient();
+  if (!db || !_supabaseUser) return;   // sem sessão ainda: o boot/login chama de novo
+  var q;
+  try {
+    q = await db.from('projecoes').select('status, resposta, erro').eq('id', pend.id).maybeSingle();
+  } catch (e) { q = { error: e }; }
+  if (!state._projecaoPendente || state._projecaoPendente.id !== pend.id) return;
+  if (q.error) {
+    if (document.visibilityState === 'visible') _projTimer = setTimeout(_acompanharProjecao, _PROJ_POLL_MS);
+    return;
+  }
+  var linha = q.data;
+  if (!linha) {
+    _encerrarProjecaoPendente(pend.id);
+    toast('A projeção não está mais no servidor. Projete de novo.');
+    return;
+  }
+  if (linha.status === 'pronta') {
+    if (linha.resposta) trackTokenUsage(linha.resposta.usage, linha.resposta.model);
+    _encerrarProjecaoPendente(pend.id);
+    _aplicarRespostaProjecao(linha.resposta, pend.label);
+    return;
+  }
+  if (linha.status === 'erro') {
+    _encerrarProjecaoPendente(pend.id);
+    toast('Falha na IA: ' + (_motivoFalhaAPI(linha.resposta) || linha.erro || 'erro no servidor'));
+    return;
+  }
+  if (Date.now() - new Date(pend.em).getTime() > _PROJ_LIMITE_MS) {
+    _encerrarProjecaoPendente(pend.id);
+    toast('A projeção não voltou do servidor a tempo. Projete de novo.');
+    return;
+  }
+  if (document.visibilityState === 'visible') _projTimer = setTimeout(_acompanharProjecao, _PROJ_POLL_MS);
+}
+
+document.addEventListener('visibilitychange', function() {
+  if (document.visibilityState === 'visible' && state._projecaoPendente) _acompanharProjecao();
+});
+
 
 
 // ─── Máscara de tempo: o usuário digita só números, os dois-pontos aparecem sozinhos ───
@@ -12633,6 +12745,7 @@ async function supabaseInit() {
     renderAuthUI();
     if (!_supabaseUser) _supabaseLoadComplete = true; // not logged in — safe to save locally
     _initCompleted = true;
+    if (state._projecaoPendente) _acompanharProjecao();   // pedido feito antes de fechar o app
   } catch(e) {
     console.warn('Supabase init error:', e);
     _supabaseLoadComplete = true; // on error, unblock saves
@@ -13575,6 +13688,7 @@ var UI_FIELDS = [
   'lastBibTab',                // ultima aba aberta da Biblioteca
   '_bikeCorrenteSelecionada',  // corrente selecionada na aba Bike (seletor de visualizacao)
   '_duplicatasPendentes',
+  '_projecaoPendente',         // projeção pedida ao servidor por ESTE aparelho (v0.9.2.45)
   '_syncLog'                   // diario de sincronizacao: e DESTE aparelho, nao do dado
 ];
 
