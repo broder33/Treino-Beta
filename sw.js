@@ -1,4 +1,4 @@
-const CACHE_NAME = 'treino-v614';
+const CACHE_NAME = 'treino-v615';
 const INDEX_CACHE_KEY = './index.html';
 
 self.addEventListener('message', function(event) {
