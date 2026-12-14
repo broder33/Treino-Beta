@@ -916,7 +916,7 @@ if (window.supabase) window._supabaseCreateClient = window.supabase.createClient
   <div class="header-brand">
     <div class="logo">TREINO</div>
     <div class="header-meta">
-      <span class="header-version">v0.9.2.46</span>
+      <span class="header-version">v0.9.2.47</span>
       <span id="dbStamp" title="Última atualização dos dados">⟳ —</span>
     </div>
   </div>
@@ -5022,6 +5022,13 @@ function _notacaoCargas() {
     'prescrever "18-20-22kg" é resposta válida e melhor que um valor fixo quando ele vem subindo.';
 }
 
+// Esforço da projeção (v0.9.2.47). No Opus 5.5 o raciocínio não se desliga; o esforço controla
+// quanto ele pensa. O padrão (medium) levava ~28 s, dos quais uns 70% eram raciocínio. Medido em
+// 13/12/2026 com os dados reais, duas rodadas por variante: 'low' levou 10–11 s, não usou
+// raciocínio e devolveu os mesmos exercícios, cargas e decisão de volume. Se a qualidade cair na
+// prática, a volta é trocar esta linha para 'medium'.
+var ESFORCO_PROJECAO = 'low';
+
 // ═══ TREINO PROJETADO (v0.9.2.00) — o passo 3 ═══
 // A orientacao respondia em TEXTO no chat porque, quando foi escrita, nao havia onde gravar o
 // resultado. Com `state.proximoDecidido` isso mudou: a projecao passa a ser DADO — foco,
@@ -5085,7 +5092,7 @@ async function projetarTreino() {
     'Inclua "rest" (descanso entre séries) em cada um.\n\n' +
     _notacaoCargas() + '\n\n' + _contextoTreino();
 
-  var pedido = { model: _modelo('analise'), max_tokens: 8000,
+  var pedido = { model: _modelo('analise'), max_tokens: 8000, output_config: { effort: ESFORCO_PROJECAO },
                  system: getPLANO_SYSTEM(), messages: [{ role: 'user', content: msg }] };
 
   // No servidor quando há sessão: a chamada sobrevive a celular bloqueado e app fechado.
