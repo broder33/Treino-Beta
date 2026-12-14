@@ -964,7 +964,7 @@ if (window.supabase) window._supabaseCreateClient = window.supabase.createClient
   <div class="header-brand">
     <div class="logo">TREINO</div>
     <div class="header-meta">
-      <span class="header-version">v0.9.2.56</span>
+      <span class="header-version">v0.9.2.57</span>
       <span id="dbStamp" title="Última atualização dos dados">⟳ —</span>
     </div>
   </div>
@@ -2717,6 +2717,12 @@ function _normalizarModeloContinuo() {
   CAMPOS_ABANDONADOS.forEach(function(f) { if (state[f] !== undefined) { delete state[f]; mexeu = true; } });
   // Campo do Perfil do modelo de ciclos ("Dias de treino no ciclo"), sem leitor desde então.
   if (state.perfil && state.perfil.diasCiclo !== undefined) { delete state.perfil.diasCiclo; mexeu = true; }
+  // Chaves da configuração de revezamento do mesmo modelo. A v0.9.2.52 parou de gravá-las, mas
+  // a configuração já salva as mantinha até a próxima edição da fila.
+  var cfgT = state.perfil && state.perfil.configTreino;
+  if (cfgT) ['diasTreino', 'entradaFila', 'posicaoFila', 'intervaloMinimo'].forEach(function(k) {
+    if (cfgT[k] !== undefined) { delete cfgT[k]; mexeu = true; }
+  });
   [state.history, state.bikeHistory].forEach(function(lista) {
     lista.forEach(function(x) { if (x && x._ciclo !== undefined) { delete x._ciclo; mexeu = true; } });
     if (mexeu) lista.sort(function(a, b) { return new Date(b.date || 0).getTime() - new Date(a.date || 0).getTime(); });
