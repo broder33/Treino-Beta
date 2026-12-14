@@ -568,6 +568,14 @@ if (window.supabase) window._supabaseCreateClient = window.supabase.createClient
     padding: 24px;
     max-width: 480px;
     width: 100%;
+    /* Modal mais alto que a tela rola por dentro. Sem isto, o overlay centralizado cortava topo e
+       base: no celular, EDITAR EXERCÍCIOS (10 exercícios) e EDITAR RIDE passavam da tela e o
+       botão SALVAR ficava inalcançável. */
+    max-height: calc(100vh - 40px);
+    max-height: calc(100dvh - 40px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    box-sizing: border-box;
     transform: translateY(20px);
     transition: transform .2s;
   }
@@ -677,6 +685,32 @@ if (window.supabase) window._supabaseCreateClient = window.supabase.createClient
     gap: 12px;
   }
   .perfil-field { display: flex; flex-direction: column; gap: 5px; width: 100%; }
+  /* Composição corporal (bioimpedância) */
+  .bio-ultima { background: var(--surface2); border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
+  .bio-ultima-data { font-family: DM Mono, monospace; font-size: 10px; letter-spacing: 1px; color: var(--muted); margin-bottom: 8px; }
+  .bio-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 10px 12px; }
+  .bio-item-rot { font-family: DM Mono, monospace; font-size: 9px; letter-spacing: .5px; color: var(--muted); text-transform: uppercase; }
+  .bio-item-val { font-family: DM Sans, sans-serif; font-size: 17px; color: var(--text); margin-top: 2px; }
+  .bio-item-val small { font-size: 11px; color: var(--muted); }
+  .bio-delta { font-family: DM Mono, monospace; font-size: 10px; color: var(--muted); margin-top: 1px; }
+  .bio-acoes { display: flex; gap: 8px; margin-top: 12px; }
+  .bio-btn { font-family: DM Mono, monospace; font-size: 10px; letter-spacing: 1px; min-height: 34px; padding: 0 14px; border-radius: 8px;
+    border: 1px solid var(--border); background: transparent; color: var(--text); cursor: pointer; }
+  .bio-btn.prim { border-color: var(--accent); color: var(--accent); }
+  .bio-lista { margin-top: 12px; }
+  .bio-linha { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border);
+    font-family: DM Mono, monospace; font-size: 11px; color: var(--text); }
+  .bio-linha-txt { flex: 1; min-width: 0; }
+  .bio-linha-txt span { color: var(--muted); }
+  .bio-ico { display: inline-flex; align-items: center; justify-content: center; min-width: 36px; min-height: 36px;
+    cursor: pointer; color: var(--muted); flex-shrink: 0; }
+  .bio-ico.del { color: var(--perdido, #a33); }
+  .bio-form-grade { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+  .bio-form-grade label, .bio-form-rot { font-family: DM Mono, monospace; font-size: 9px; letter-spacing: .5px; color: var(--muted); }
+  .bio-form-grade input { display: block; width: 100%; box-sizing: border-box; margin-top: 3px; padding: 8px; border-radius: 8px;
+    border: 1px solid var(--border); background: var(--surface2); color: var(--text); font-family: DM Mono, monospace; font-size: 13px; }
+  .bio-sub { font-family: DM Mono, monospace; font-size: 10px; letter-spacing: 1px; color: var(--muted); margin: 14px 0 8px;
+    border-top: 1px solid var(--border); padding-top: 10px; }
   .perfil-field.full { margin-top: 10px; width: 100%; }
   .perfil-field label {
     font-family: 'DM Mono', monospace;
@@ -964,7 +998,7 @@ if (window.supabase) window._supabaseCreateClient = window.supabase.createClient
   <div class="header-brand">
     <div class="logo">TREINO</div>
     <div class="header-meta">
-      <span class="header-version">v0.9.2.57</span>
+      <span class="header-version">v0.9.2.58</span>
       <span id="dbStamp" title="Última atualização dos dados">⟳ —</span>
     </div>
   </div>
@@ -1017,6 +1051,11 @@ if (window.supabase) window._supabaseCreateClient = window.supabase.createClient
         <div class="perfil-field"><label>Idade</label><input type="number" id="pf-idade" placeholder="40" oninput="savePerfil()"></div>
         <div class="perfil-field"><label>Peso objetivo (kg)</label><input type="number" id="pf-pesoobj" placeholder="75" oninput="savePerfil()"></div>
       </div>
+    </div>
+
+    <div class="perfil-section">
+      <div class="perfil-section-title">COMPOSIÇÃO CORPORAL</div>
+      <div id="bio-painel"></div>
     </div>
 
     <div class="perfil-section">
@@ -2321,6 +2360,7 @@ function loadPerfil() {
   var bikeTimingEl = document.getElementById('pf-bike-timing');
   if (bikeTimingEl && p.bikeTiming) bikeTimingEl.value = p.bikeTiming;
   loadConfigTreino();
+  renderBio();
 }
 
 function getDefaultConfigTreino() {
@@ -2580,6 +2620,200 @@ function salvarPerfil() {
   if (status) { status.textContent = '✓ Perfil salvo'; setTimeout(function() { status.textContent = ''; }, 2000); }
 }
 
+// ═══ COMPOSIÇÃO CORPORAL — BIOIMPEDÂNCIA (v0.9.2.58) ═══
+// Uma medição por registro, com data, em `state.bioimpedancia` (mais recente primeiro). Os campos
+// seguem o laudo InBody; todos são opcionais menos data e peso, porque balanças diferentes
+// medem coisas diferentes. A medição mais recente atualiza o "Peso atual" do Perfil: um só peso
+// no app, e o que a IA recebe é o da balança.
+var BIO_CAMPOS = [
+  { k: 'peso', rot: 'Peso', un: 'kg', painel: true, prompt: 'peso' },
+  { k: 'pgc', rot: 'Gordura', un: '%', painel: true, prompt: 'gordura', pp: true },
+  { k: 'mme', rot: 'Massa muscular esquelética', curto: 'Músculo esq.', un: 'kg', painel: true, prompt: 'massa muscular esquelética' },
+  { k: 'massaGordura', rot: 'Massa de gordura', curto: 'Massa gorda', un: 'kg', painel: true, prompt: 'massa de gordura' },
+  { k: 'visceral', rot: 'Gordura visceral (nível)', curto: 'Visceral', un: '', painel: true, prompt: 'gordura visceral nível', dec: 0 },
+  { k: 'tmb', rot: 'Taxa metabólica basal', curto: 'TMB', un: 'kcal', painel: true, prompt: 'TMB', dec: 0 },
+  { k: 'agua', rot: 'Água corporal total', curto: 'Água', un: 'L' },
+  { k: 'proteina', rot: 'Proteína', un: 'kg' },
+  { k: 'minerais', rot: 'Minerais', un: 'kg' },
+  { k: 'imc', rot: 'IMC', un: '' },
+  { k: 'rcq', rot: 'Relação cintura-quadril', curto: 'Cintura-quadril', un: '', dec: 2 },
+  { k: 'pontuacao', rot: 'Pontuação InBody', curto: 'Pontuação', un: '', dec: 0 }
+];
+var BIO_SEGMENTOS = [['bd', 'Braço dir.'], ['be', 'Braço esq.'], ['tr', 'Tronco'], ['pd', 'Perna dir.'], ['pe', 'Perna esq.']];
+
+function _bioLista() {
+  return (state.bioimpedancia || []).slice().sort(function(a, b) {
+    return new Date(b.date || 0).getTime() - new Date(a.date || 0).getTime();
+  });
+}
+function _bioNum(v) {
+  if (v === undefined || v === null) return null;
+  var n = parseFloat(String(v).replace(',', '.').replace(/[^\d.\-]/g, ''));
+  return isNaN(n) ? null : n;
+}
+function _bioFmt(n, dec) {
+  if (n === null || n === undefined) return '';
+  var d = dec !== undefined ? dec : (Math.abs(n) >= 100 ? 0 : 1);
+  return n.toFixed(d).replace('.', ',');
+}
+function _bioData(iso) {
+  var d = new Date(iso);
+  return isNaN(d.getTime()) ? '?' : d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' });
+}
+
+function renderBio() {
+  var el = document.getElementById('bio-painel');
+  if (!el) return;
+  var lista = _bioLista();
+  if (!lista.length) {
+    el.innerHTML = '<div style="font-family:DM Mono,monospace;font-size:11px;color:var(--muted);line-height:1.6">' +
+      'Nenhuma medição registrada. Registre o resultado da bioimpedância para acompanhar peso, gordura e massa muscular.</div>' +
+      '<div class="bio-acoes"><button class="bio-btn prim" onclick="bioRegistrarPrompt()">+ REGISTRAR MEDIÇÃO</button></div>';
+    return;
+  }
+  var u = lista[0], ant = lista[1] || null;
+  var itens = BIO_CAMPOS.filter(function(c) { return c.painel && _bioNum(u[c.k]) !== null; }).map(function(c) {
+    var v = _bioNum(u[c.k]), delta = '';
+    if (ant && _bioNum(ant[c.k]) !== null) {
+      var dlt = v - _bioNum(ant[c.k]);
+      delta = '<div class="bio-delta">' + (dlt > 0 ? '+' : dlt < 0 ? '−' : '±') + _bioFmt(Math.abs(dlt), c.dec) + (c.pp ? ' p.p.' : (c.un ? ' ' + c.un : '')) + '</div>';
+    }
+    return '<div><div class="bio-item-rot">' + (c.curto || c.rot) + '</div>' +
+      '<div class="bio-item-val">' + _bioFmt(v, c.dec) + (c.un ? ' <small>' + c.un + '</small>' : '') + '</div>' + delta + '</div>';
+  }).join('');
+  el.innerHTML =
+    '<div class="bio-ultima">' +
+      '<div class="bio-ultima-data">ÚLTIMA MEDIÇÃO · ' + _bioData(u.date) + (ant ? ' · variação desde ' + _bioData(ant.date) : '') + '</div>' +
+      '<div class="bio-grade">' + itens + '</div>' +
+    '</div>' +
+    '<div class="bio-acoes"><button class="bio-btn prim" onclick="bioRegistrarPrompt()">+ REGISTRAR MEDIÇÃO</button></div>' +
+    '<div class="bio-lista">' + lista.map(function(m) {
+      var partes = [];
+      if (_bioNum(m.peso) !== null) partes.push(_bioFmt(_bioNum(m.peso)) + ' kg');
+      if (_bioNum(m.pgc) !== null) partes.push(_bioFmt(_bioNum(m.pgc)) + '%');
+      if (_bioNum(m.mme) !== null) partes.push('MME ' + _bioFmt(_bioNum(m.mme)) + ' kg');
+      return '<div class="bio-linha"><div class="bio-linha-txt"><span>' + _bioData(m.date) + '</span> · ' + partes.join(' · ') + '</div>' +
+        '<span class="bio-ico" onclick="bioRegistrarPrompt(\'' + m.id + '\')" title="Ver e editar">✎</span>' +
+        '<span class="bio-ico del" onclick="bioExcluirConfirm(\'' + m.id + '\')" title="Excluir">✕</span></div>';
+    }).join('') + '</div>';
+}
+
+function bioRegistrarPrompt(id) {
+  var m = id ? (state.bioimpedancia || []).find(function(x) { return x.id === id; }) : null;
+  if (id && !m) { toast('Medição não encontrada'); return; }
+  m = m || {};
+  var d = m.date ? new Date(m.date) : new Date();
+  var pad = function(n) { return (n < 10 ? '0' : '') + n; };
+  var dataStr = pad(d.getDate()) + '/' + pad(d.getMonth() + 1) + '/' + d.getFullYear();
+  var campo = function(idc, rot, val, ph) {
+    return '<label>' + rot + '<input id="' + idc + '" inputmode="decimal" value="' + escHtml(val === undefined || val === null ? '' : String(val).replace('.', ',')) + '" placeholder="' + (ph || '') + '"></label>';
+  };
+  var seg = m.seg || {};
+  var segBloco = function(tipo, titulo) {
+    return '<div class="bio-form-rot" style="margin-bottom:6px">' + titulo + '</div><div class="bio-form-grade">' +
+      BIO_SEGMENTOS.map(function(sg) { return campo('bio-seg-' + tipo + '-' + sg[0], sg[1] + ' (kg)', (seg[tipo] || {})[sg[0]]); }).join('') + '</div>';
+  };
+  document.getElementById('modal-title').textContent = id ? 'MEDIÇÃO DE BIOIMPEDÂNCIA' : 'REGISTRAR BIOIMPEDÂNCIA';
+  document.getElementById('modal-body').innerHTML =
+    '<label class="bio-form-rot">DATA (dd/mm/aaaa)</label>' +
+    '<div style="display:flex;gap:6px;margin:4px 0 4px">' +
+      '<input id="bio-data" type="text" inputmode="numeric" value="' + dataStr + '" style="flex:1;box-sizing:border-box;padding:10px;border-radius:8px;border:1px solid var(--border);background:var(--surface2);color:var(--text);font-family:DM Mono,monospace">' +
+      '<button type="button" onclick="toggleDatepickerInline(\'bio\',\'bio-dp-wrap\')" title="Abrir calendário" style="padding:0 14px;border-radius:8px;border:1px solid var(--border);background:var(--surface2);color:var(--text);cursor:pointer;font-size:16px">&#128197;</button>' +
+    '</div>' +
+    '<div id="bio-dp-wrap" style="display:none;margin:0 0 8px">' + datepickerInlineHTML('bio', 'bio-data') + '</div>' +
+    '<p style="font-family:DM Sans,sans-serif;font-size:11px;color:var(--muted);margin:0 0 12px">Só data e peso são obrigatórios. Preencha o que a sua balança mede.</p>' +
+    '<div class="bio-form-grade">' + BIO_CAMPOS.map(function(c) {
+      return campo('bio-' + c.k, c.rot + (c.un ? ' (' + c.un + ')' : ''), m[c.k]);
+    }).join('') + '</div>' +
+    '<div class="bio-sub">ANÁLISE SEGMENTAR (OPCIONAL)</div>' +
+    segBloco('magra', 'MASSA MAGRA') + segBloco('gordura', 'GORDURA') +
+    '<button onclick="bioSalvar(' + (id ? '\'' + id + '\'' : '') + ')" style="display:block;width:100%;min-height:40px;font-family:DM Mono,monospace;font-size:11px;border-radius:8px;border:none;background:var(--accent);color:#000;cursor:pointer">SALVAR</button>';
+  var cb = document.getElementById('modal-confirm');
+  if (cb) cb.style.display = 'none';
+  modalCallback = null;
+  document.getElementById('modal').classList.add('open');
+}
+
+function bioSalvar(id) {
+  var dm = (document.getElementById('bio-data').value || '').trim().match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if (!dm) { toast('Data inválida — use dd/mm/aaaa'); return; }
+  var data = new Date(parseInt(dm[3]), parseInt(dm[2]) - 1, parseInt(dm[1]), 12, 0);
+  if (isNaN(data.getTime())) { toast('Data inválida'); return; }
+  var reg = {};
+  var invalidos = [];
+  BIO_CAMPOS.forEach(function(c) {
+    var bruto = (document.getElementById('bio-' + c.k).value || '').trim();
+    if (!bruto) return;
+    var n = _bioNum(bruto);
+    if (n === null) invalidos.push(c.rot); else reg[c.k] = n;
+  });
+  var seg = {};
+  ['magra', 'gordura'].forEach(function(tipo) {
+    BIO_SEGMENTOS.forEach(function(sg) {
+      var bruto = (document.getElementById('bio-seg-' + tipo + '-' + sg[0]).value || '').trim();
+      if (!bruto) return;
+      var n = _bioNum(bruto);
+      if (n === null) { invalidos.push(sg[1] + ' (' + tipo + ')'); return; }
+      (seg[tipo] = seg[tipo] || {})[sg[0]] = n;
+    });
+  });
+  if (invalidos.length) { toast('Valor inválido em: ' + invalidos.join(', ')); return; }
+  if (reg.peso === undefined) { toast('Informe o peso'); return; }
+  if (Object.keys(seg).length) reg.seg = seg;
+
+  pushUndo(id ? 'Editar bioimpedância' : 'Registrar bioimpedância');
+  if (!Array.isArray(state.bioimpedancia)) state.bioimpedancia = [];
+  reg.id = id || ('bio' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
+  reg.date = data.toISOString();
+  reg._modificadoEm = new Date().toISOString();
+  state.bioimpedancia = state.bioimpedancia.filter(function(x) { return x.id !== reg.id; });
+  state.bioimpedancia.push(reg);
+  state.bioimpedancia = _bioLista();
+  // A medição mais recente é o peso atual do Perfil.
+  var maisRecente = state.bioimpedancia[0];
+  if (maisRecente && maisRecente.peso !== undefined) {
+    state.perfil = Object.assign({}, state.perfil, { peso: String(maisRecente.peso) });
+  }
+  saveState();
+  closeModal();
+  loadPerfil();
+  toast(id ? 'Medição atualizada ✓' : 'Medição registrada ✓');
+}
+
+function bioExcluirConfirm(id) {
+  var m = (state.bioimpedancia || []).find(function(x) { return x.id === id; });
+  if (!m) return;
+  openModal('EXCLUIR MEDIÇÃO', [
+    { label: 'Excluir a medição de ' + _bioData(m.date) + ' (' + _bioFmt(_bioNum(m.peso)) + ' kg)? Se for engano, dá para reverter logo em seguida com DESFAZER.', key: '_', type: 'hidden' }
+  ], function() {
+    pushUndo('Excluir bioimpedância');
+    _registrarRemocao('bioimpedancia', id);
+    state.bioimpedancia = (state.bioimpedancia || []).filter(function(x) { return x.id !== id; });
+    saveState();
+    setTimeout(function() { renderBio(); }, 0);
+    toast('Medição excluída');
+  });
+}
+
+// Para a IA: a medição mais recente e a variação desde a anterior, em duas linhas.
+function _textoBio() {
+  var lista = _bioLista();
+  if (!lista.length) return '';
+  var u = lista[0], ant = lista[1];
+  var partes = BIO_CAMPOS.filter(function(c) { return c.prompt && _bioNum(u[c.k]) !== null; }).map(function(c) {
+    return c.prompt + ' ' + _bioFmt(_bioNum(u[c.k]), c.dec).replace(',', '.') + (c.un ? (c.un === '%' ? '%' : ' ' + c.un) : '');
+  });
+  var t = '- Composição corporal (bioimpedância de ' + _bioData(u.date) + '): ' + partes.join(', ') + '\n';
+  if (ant) {
+    var dif = BIO_CAMPOS.filter(function(c) { return c.prompt && _bioNum(u[c.k]) !== null && _bioNum(ant[c.k]) !== null; }).map(function(c) {
+      var d = _bioNum(u[c.k]) - _bioNum(ant[c.k]);
+      return c.prompt + ' ' + (d > 0 ? '+' : '') + _bioFmt(d, c.dec).replace(',', '.') + (c.pp ? ' p.p.' : (c.un ? ' ' + c.un : ''));
+    });
+    if (dif.length) t += '- Variação desde a medição anterior (' + _bioData(ant.date) + '): ' + dif.join(', ') + '\n';
+  }
+  return t;
+}
+
 function buildPerfilTexto() {
   var p = state.perfil || DEFAULT_PERFIL;
   // Só o que está preenchido no Perfil (v0.9.2.56). Antes o código completava o que faltava com
@@ -2600,6 +2834,7 @@ function buildPerfilTexto() {
     L('Aeróbico/Bike: ', p.aerobico) +
     L('Lesões/restrições: ', p.lesoes) +
     L('Obs: ', p.obs) +
+    _textoBio() +
     '\nCICLISMO:\n' +
     L('Bike: ', p.bikeModelo) +
     (p.bikeGps ? '- GPS: ' + p.bikeGps + ' (registra distância, tempo, velocidade média)\n' : '') +
@@ -14035,7 +14270,7 @@ function _mesclarEstados(preferido, outro) {
   var m = A, pend = [];
 
   var rem = {};
-  ['history', 'bikeHistory'].forEach(function(t) {
+  ['history', 'bikeHistory', 'bioimpedancia'].forEach(function(t) {
     var l = [].concat((A._removidos || {})[t] || [], (B._removidos || {})[t] || []);
     rem[t] = l.filter(function(v, i) { return l.indexOf(v) === i; });
   });
@@ -14052,7 +14287,9 @@ function _mesclarEstados(preferido, outro) {
 
   m.history = _unirRegistros(A.history, B.history, rem.history, bMaisNovo);
   m.bikeHistory = _unirRegistros(A.bikeHistory, B.bikeHistory, rem.bikeHistory, bMaisNovo);
-  if (rem.history.length || rem.bikeHistory.length) m._removidos = rem;
+  // Bioimpedância (v0.9.2.58): mesma regra dos registros — união por id, exclusões respeitadas.
+  if (A.bioimpedancia || B.bioimpedancia) m.bioimpedancia = _unirRegistros(A.bioimpedancia, B.bioimpedancia, rem.bioimpedancia, bMaisNovo);
+  if (rem.history.length || rem.bikeHistory.length || rem.bioimpedancia.length) m._removidos = rem;
 
   // Biblioteca: exercicios dos treinos que so um dos lados tinha.
   var nomes = {};
@@ -14082,7 +14319,7 @@ function _mesclarEstados(preferido, outro) {
   Object.keys(A).concat(Object.keys(B)).forEach(function(k) {
     if (vistos[k]) return;
     vistos[k] = true;
-    if (['history', 'bikeHistory', 'series', 'bikeOdo', '_removidos', '_updatedAt', '_syncBase'].indexOf(k) >= 0) return;
+    if (['history', 'bikeHistory', 'bioimpedancia', 'series', 'bikeOdo', '_removidos', '_updatedAt', '_syncBase'].indexOf(k) >= 0) return;
     var va = A[k], vb = B[k];
     if (_assinatura(va) === _assinatura(vb)) return;
     if (k.indexOf('_migracao') === 0) { m[k] = va || vb; return; }
