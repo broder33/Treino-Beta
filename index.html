@@ -964,7 +964,7 @@ if (window.supabase) window._supabaseCreateClient = window.supabase.createClient
   <div class="header-brand">
     <div class="logo">TREINO</div>
     <div class="header-meta">
-      <span class="header-version">v0.9.2.55</span>
+      <span class="header-version">v0.9.2.56</span>
       <span id="dbStamp" title="Última atualização dos dados">⟳ —</span>
     </div>
   </div>
@@ -1040,7 +1040,6 @@ if (window.supabase) window._supabaseCreateClient = window.supabase.createClient
             <option value="ocasionalmente">Ocasionalmente</option>
           </select>
         </div>
-        <div class="perfil-field"><label>Dias de treino no ciclo (máx. 40)</label><input type="number" id="pf-diasCiclo" placeholder="20" min="1" max="40" oninput="savePerfil()"></div>
       </div>
       <div class="perfil-field full"><label>Estilo de treino</label>
         <textarea id="pf-estilo" placeholder="Ex: treino explosivo com cargas altas para o porte. Precisa de moderação para evitar lesões." oninput="savePerfil()"></textarea>
@@ -1080,7 +1079,7 @@ if (window.supabase) window._supabaseCreateClient = window.supabase.createClient
           <input type="text" id="pf-bike-gps" placeholder="Ex: GEOID CC-700" oninput="savePerfil()">
         </div>
         <div class="perfil-field" style="flex:1;min-width:100px"><label>Rides/semana</label>
-          <input type="number" id="pf-bike-rides" placeholder="4" min="1" max="7" oninput="savePerfil()">
+          <input type="number" id="pf-bike-rides" placeholder="Ex: 4" min="1" max="7" oninput="savePerfil()">
         </div>
         <div class="perfil-field" style="flex:1;min-width:120px"><label>Duração média</label>
           <input type="text" id="pf-bike-duracao" placeholder="Ex: 1-2h" oninput="savePerfil()">
@@ -1716,14 +1715,7 @@ function criarSerieMista(label, name, exercises) {
 function _localizarRegistro(id, tipo) {
   var campo = tipo === 'bike' ? 'bikeHistory' : 'history';
   var atual = (state[campo] || []).find(function(x) { return x.id === id; });
-  if (atual) return { item: atual, ciclo: null };
-  var achado = null;
-  (state.ciclos || []).forEach(function(c) {
-    if (achado) return;
-    var it = (c[campo] || []).find(function(x) { return x.id === id; });
-    if (it) achado = { item: it, ciclo: c };
-  });
-  return achado;
+  return atual ? { item: atual } : null;
 }
 
 // ── EDIÇÃO DE SESSÃO JÁ REGISTRADA ──────────────────────────────────────────
@@ -2137,18 +2129,14 @@ function buildCoreHTML() {
 }
 
 
+// Perfil de quem ainda não preencheu nada: vazio. Até a v0.9.2.55 vinha com os dados do autor
+// (altura, peso, idade, lesões, objetivos), que iam para a IA como se fossem do usuário.
 var DEFAULT_PERFIL = {
-  altura: '176', peso: '68', idade: '40', pesoobj: '75',
-  objetivos: 'Hipertrofia e ganho de massa muscular (sem passar de 75kg). Perda de gordura abdominal.',
-  prioridades: 'Ombros e costas são prioritários. Pernas precisam de mais atenção — tenho tendência a evitá-las, mas reconheço a necessidade.',
-  dias: '5', fds: 'ocasionalmente',
-  estilo: 'Treino explosivo com cargas altas para o porte. Precisa de moderação para evitar novas lesões.',
-  aerobico: 'Academia fica a 2.2km de casa (4.4km ida+volta a pé, mesmo ritmo). Esse cardio já está embutido em todo dia de treino. Academia tem equipamentos de cardio disponíveis (não usa atualmente mas pode). Nos dias de descanso/aeróbico, preferir variações concretas: caminhada acelerada, elíptico leve.',
-  bikeModelo: '', bikeGps: '', bikeRides: '4', bikeDuracao: '1-2h',
+  altura: '', peso: '', idade: '', pesoobj: '',
+  objetivos: '', prioridades: '', dias: '', fds: '', estilo: '', aerobico: '',
+  bikeModelo: '', bikeGps: '', bikeRides: '', bikeDuracao: '',
   bikeObjetivo: '', bikeTiming: 'flexivel', bikeObs: '',
-  lesoes: 'Tendão bíceps distal bilateral — APENAS pegada neutra para bíceps, sem exceção. Tendão perna direita — cautela no leg press com carga elevada. Ombro direito: lesão por acidente mecânico (não pelo overhead), overhead press é SEGURO e prioritário. Histórico de treino explosivo — moderar progressão de carga.',
-  obs: '',
-  diasCiclo: '20'
+  lesoes: '', obs: ''
 };
 
 function getApiKey() {
@@ -2318,7 +2306,7 @@ function loadPerfil() {
   _renderChaveSalva();
   renderTokenUsage();
   var p = state.perfil || DEFAULT_PERFIL;
-  ['altura','peso','idade','pesoobj','objetivos','prioridades','dias','diasCiclo','estilo','aerobico','lesoes','obs'].forEach(function(k) {
+  ['altura','peso','idade','pesoobj','objetivos','prioridades','dias','estilo','aerobico','lesoes','obs'].forEach(function(k) {
     var el = document.getElementById('pf-' + k);
     if (el) el.value = p[k] || '';
   });
@@ -2336,17 +2324,14 @@ function loadPerfil() {
 }
 
 function getDefaultConfigTreino() {
-  // Build default: all series except last are "fila principal", last is "intercalada"
+  // Padrão para quem não configurou: todas as séries na fila principal, na ordem cadastrada, e o
+  // Core como complementar. Até a v0.9.2.55 a série D virava intercalada — o arranjo do autor.
   var series = state.series || [];
   var filaPrincipal = [];
   var intercaladas = [];
   series.forEach(function(s) {
     if (s.id === 'score') return; // Core é complementar, nunca entra na fila principal
-    if (s.label === 'D') {
-      intercaladas.push({ label: s.label, freqApos: 2, prioridade: 1 });
-    } else {
-      filaPrincipal.push(s.label);
-    }
+    filaPrincipal.push(s.label);
   });
   return {
     filaPrincipal: filaPrincipal,
@@ -2584,8 +2569,7 @@ function savePerfil() {
     bikeTiming: document.getElementById('pf-bike-timing') ? document.getElementById('pf-bike-timing').value : 'flexivel',
     bikeObs: document.getElementById('pf-bike-obs') ? document.getElementById('pf-bike-obs').value : '',
     lesoes: document.getElementById('pf-lesoes').value,
-    obs: document.getElementById('pf-obs').value,
-    diasCiclo: document.getElementById('pf-diasCiclo').value
+    obs: document.getElementById('pf-obs').value
   });
   saveState();
 }
@@ -2598,35 +2582,31 @@ function salvarPerfil() {
 
 function buildPerfilTexto() {
   var p = state.perfil || DEFAULT_PERFIL;
-  // `diasBike` e contagem de rides POR DIA DO PLANO. Depois da migracao ela congela no estado em
-  // que estava e continua sendo injetada em todo prompt como "Bike neste ciclo: N rides feitos",
-  // afirmando um numero velho sobre um conceito que nao existe mais. Quem conta ride no modelo
-  // continuo e _textoCadencia ("Pedais no mesmo periodo") a partir do bikeHistory real.
-  var bikeCtx = '';
-  
-  var pernS = _serieDePernas(), pern = pernS ? pernS.label : null;
-  var outras = _rotulosSeries(pern);
+  // Só o que está preenchido no Perfil (v0.9.2.56). Antes o código completava o que faltava com
+  // valores do próprio autor ("4 rides/semana", "1-2h") e acrescentava frases fixas — zonas de
+  // treino, fim de semana, tendão patelar, regra de intensidade bike × musculação. A IA recebia
+  // como dado do usuário o que ninguém tinha digitado.
+  var corpo = [p.altura ? p.altura + 'cm' : '', p.peso ? p.peso + 'kg' : '', p.idade ? p.idade + ' anos' : '']
+    .filter(Boolean).join(', ');
+  var metaBike = [p.bikeRides ? p.bikeRides + ' rides/semana' : '', p.bikeDuracao ? 'duração ' + p.bikeDuracao : '']
+    .filter(Boolean).join(', ');
+  var L = function(rot, v) { return v ? '- ' + rot + v + '\n' : ''; };
   return 'PERFIL DO ATLETA:\n' +
-    '- ' + p.altura + 'cm, ' + p.peso + 'kg, ' + p.idade + ' anos. Objetivo de peso: ' + p.pesoobj + 'kg\n' +
-    '- Objetivos: ' + p.objetivos + '\n' +
-    '- Prioridades musculares: ' + p.prioridades + '\n' +
-    '- Treina ' + p.dias + 'x/semana. Fins de semana: ' + p.fds + '\n' +
-    '- Estilo: ' + p.estilo + '\n' +
-    '- Aeróbico/Bike: ' + p.aerobico + '\n' +
-    '- Lesões/restrições: ' + p.lesoes +
-    (p.obs ? '\n- Obs: ' + p.obs : '') +
-    bikeCtx + '\n' +
+    ((corpo || p.pesoobj) ? '- ' + corpo + (corpo && p.pesoobj ? '. ' : '') + (p.pesoobj ? 'Objetivo de peso: ' + p.pesoobj + 'kg' : '') + '\n' : '') +
+    L('Objetivos: ', p.objetivos) +
+    L('Prioridades musculares: ', p.prioridades) +
+    ((p.dias || p.fds) ? '- ' + (p.dias ? 'Treina ' + p.dias + 'x/semana.' : '') + (p.dias && p.fds ? ' ' : '') + (p.fds ? 'Fins de semana: ' + p.fds : '') + '\n' : '') +
+    L('Estilo: ', p.estilo) +
+    L('Aeróbico/Bike: ', p.aerobico) +
+    L('Lesões/restrições: ', p.lesoes) +
+    L('Obs: ', p.obs) +
     '\nCICLISMO:\n' +
-    (p.bikeModelo ? '- Bike: ' + p.bikeModelo + '\n' : '') +
+    L('Bike: ', p.bikeModelo) +
     (p.bikeGps ? '- GPS: ' + p.bikeGps + ' (registra distância, tempo, velocidade média)\n' : '') +
-    '- Meta: ' + (p.bikeRides || '4') + ' rides/semana, ' + (p.bikeDuracao || '1-2h') + ' cada. Z2 predominante, Z4 1x/semana.\n' +
-    (p.bikeObjetivo ? '- Objetivo ciclismo: ' + p.bikeObjetivo + '\n' : '') +
+    L('Meta: ', metaBike) +
+    L('Objetivo ciclismo: ', p.bikeObjetivo) +
     '- Timing preferido: ' + (p.bikeTiming === 'manha' ? 'manhã' : p.bikeTiming === 'noite' ? 'noite' : 'flexível (manhã ou noite)') + '.\n' +
-    '- Sábado e Domingo são elegíveis para bike. Tendão patelar direito: sem sprints, cadência alta.\n' +
-    '- Bike antes da musculação: reduza intensidade da musculação. Bike após ' + outras.join('/') + ': Z2 apenas, nunca Z4.\n' +
-    (p.bikeObs ? '- Obs ciclismo: ' + p.bikeObs + '\n' : '');
-    // bikeCtx aparecia AQUI tambem, alem de logo acima do bloco CICLISMO: o mesmo paragrafo
-    // entrava duas vezes em todo prompt. Bug do modelo de ciclos, nao da migracao.
+    L('Obs ciclismo: ', p.bikeObs);
 }
 
 
@@ -2735,6 +2715,8 @@ function _normalizarModeloContinuo() {
   });
   if (state.ciclos !== undefined) { delete state.ciclos; mexeu = true; }
   CAMPOS_ABANDONADOS.forEach(function(f) { if (state[f] !== undefined) { delete state[f]; mexeu = true; } });
+  // Campo do Perfil do modelo de ciclos ("Dias de treino no ciclo"), sem leitor desde então.
+  if (state.perfil && state.perfil.diasCiclo !== undefined) { delete state.perfil.diasCiclo; mexeu = true; }
   [state.history, state.bikeHistory].forEach(function(lista) {
     lista.forEach(function(x) { if (x && x._ciclo !== undefined) { delete x._ciclo; mexeu = true; } });
     if (mexeu) lista.sort(function(a, b) { return new Date(b.date || 0).getTime() - new Date(a.date || 0).getTime(); });
@@ -2751,9 +2733,6 @@ function _normalizarModeloContinuo() {
 // nada na tela denuncia. Derivar do histórico faz a rotação ser sempre consequência do que de
 // fato aconteceu.
 
-// Qual série conflita com o pedal. Ciclismo carrega quadríceps, glúteo, posterior e panturrilha;
-// A/B/C (ombros, costas/bíceps, peito/tríceps) praticamente não tocam nisso. O conflito é só o
-// treino de pernas — identificado pelo NOME (o rótulo A/B/C/D é configurável e pode mudar).
 // Rótulos das séries do usuário, na ordem do cadastro (sem o Core, que é complementar). Os
 // prompts citavam "A/B/C/D" e "D — Pernas" fixos: errado para qualquer cadastro diferente.
 function _rotulosSeries(exceto) {
@@ -2761,11 +2740,12 @@ function _rotulosSeries(exceto) {
     .map(function(x) { return x.label; });
 }
 
+// Série de pernas: o contexto da IA cruza os pedais com ela (ciclismo carrega quadríceps, glúteo,
+// posterior e panturrilha). Identificada pelo NOME — o rótulo é configurável.
 function _serieDePernas() {
   var series = (state.series || []).filter(function(x) { return x.id !== 'score'; });
-  var porNome = series.find(function(x) { return /perna|quadr|leg/i.test(x.name || ''); });
-  if (porNome) return porNome;
-  return series.find(function(x) { return x.label === 'D'; }) || null;
+  // Só pelo nome. O rótulo 'D' era o da série de pernas do autor, não uma convenção.
+  return series.find(function(x) { return /perna|quadr|leg/i.test(x.name || ''); }) || null;
 }
 
 // Reproduz os contadores de intercalada percorrendo o histórico, do mais antigo ao mais recente.
@@ -4573,33 +4553,13 @@ function renderProximoTreino() {
 
 
 function _historicoCompleto() {
-  var out = (state.history || []).slice();
-  (state.ciclos || []).forEach(function(c) {
-    var nome = c.nome || ('Ciclo ' + (c.numero || '?'));
-    (c.history || []).forEach(function(h) {
-      var copia = {};
-      for (var k in h) if (Object.prototype.hasOwnProperty.call(h, k)) copia[k] = h[k];
-      copia._ciclo = nome;
-      out.push(copia);
-    });
-  });
-  return out.sort(function(a, b) {
+  return (state.history || []).slice().sort(function(a, b) {
     return new Date(b.date || 0).getTime() - new Date(a.date || 0).getTime();
   });
 }
 
 function _bikeHistoricoCompleto() {
-  var out = (state.bikeHistory || []).slice();
-  (state.ciclos || []).forEach(function(c) {
-    var nome = c.nome || ('Ciclo ' + (c.numero || '?'));
-    (c.bikeHistory || []).forEach(function(r) {
-      var copia = {};
-      for (var k in r) if (Object.prototype.hasOwnProperty.call(r, k)) copia[k] = r[k];
-      copia._ciclo = nome;
-      out.push(copia);
-    });
-  });
-  return out.sort(function(a, b) {
+  return (state.bikeHistory || []).slice().sort(function(a, b) {
     return new Date(b.date || 0).getTime() - new Date(a.date || 0).getTime();
   });
 }
@@ -11992,7 +11952,6 @@ function verificarDuplicatasHistoricoCompleto() {
   var bibliotecaNomesLower = bibliotecaNames.map(function(e) { return e.name.toLowerCase(); });
   var historicoNomes = new Set();
   var todosHistorico = state.history.slice();
-  (state.ciclos || []).forEach(function(c) { (c.history || []).forEach(function(h) { todosHistorico.push(h); }); });
   todosHistorico.forEach(function(h) {
     (h.exercises || []).forEach(function(ex) {
       if (ex.name && !bibliotecaNomesLower.includes(ex.name.toLowerCase())) historicoNomes.add(ex.name);
@@ -12269,9 +12228,7 @@ function aplicarDuplicatasSelecionadas(inicio, fim) {
       var oldBiblioteca = par.biblioteca.toLowerCase();
       var oldNames = [oldTreino, oldBiblioteca];
 
-      // Update history — rename old names in current and archived ciclos
       var todosHistorico = [state.history];
-      (state.ciclos || []).forEach(function(c) { if (c.history) todosHistorico.push(c.history); });
       todosHistorico.forEach(function(hist) {
         hist.forEach(function(h) {
           (h.exercises || []).forEach(function(ex) {
@@ -12312,7 +12269,6 @@ function aplicarDuplicatasSelecionadas(inicio, fim) {
         var serieInferida = null;
         // Search history for the exercise to find which serie it belongs to
         var todosH = (state.history || []).concat();
-        (state.ciclos || []).forEach(function(c) { (c.history || []).forEach(function(h) { todosH.push(h); }); });
         todosH.forEach(function(h) {
           if (!serieInferida) {
             (h.exercises || []).forEach(function(ex) {
@@ -13240,17 +13196,10 @@ function _carimboArquivo(iso) {
 // abstratas, e ninguem consegue decidir "perder o quê?" olhando so para dois carimbos.
 function _resumoEstado(st) {
   if (!st) return {};
-  var diasMarcados = 0;
-  try {
-    var ds = (st.plano && st.plano.diasStatus) || {};
-    diasMarcados = Object.keys(ds).length;
-  } catch(e) {}
   return {
     'treinos no hist\u00f3rico': (st.history || []).length,
     'registros da bike': (st.bikeHistory || []).length,
-    's\u00e9ries': (st.series || []).length,
-    'ciclos': (st.ciclos || []).length,
-    'dias marcados': diasMarcados
+    's\u00e9ries': (st.series || []).length
   };
 }
 
@@ -14447,7 +14396,7 @@ document.addEventListener('keydown', e => {
 
 // ─────────────────────────── INIT ───────────────────────────
 loadPersistedState(function() {
-  if (!state.perfil) state.perfil = DEFAULT_PERFIL;
+  if (!state.perfil) state.perfil = Object.assign({}, DEFAULT_PERFIL);
   // Migração: planMode removido — zerar em todas as séries
   state.series.forEach(function(s) { if (s.planMode) { s.planMode = false; } });
 
