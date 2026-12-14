@@ -941,7 +941,7 @@ if (window.supabase) window._supabaseCreateClient = window.supabase.createClient
   <div class="header-brand">
     <div class="logo">TREINO</div>
     <div class="header-meta">
-      <span class="header-version">v0.9.2.51</span>
+      <span class="header-version">v0.9.2.52</span>
       <span id="dbStamp" title="Última atualização dos dados">⟳ —</span>
     </div>
   </div>
@@ -1027,7 +1027,7 @@ if (window.supabase) window._supabaseCreateClient = window.supabase.createClient
 
     <div class="perfil-section">
       <div class="perfil-section-title">CONFIGURAÇÃO DE RELOCAMENTO</div>
-      <div style="font-family:DM Mono,monospace;font-size:11px;color:var(--muted);margin-bottom:16px">Define como os treinos são sequenciados e redistribuídos automaticamente.</div>
+      <div style="font-family:DM Mono,monospace;font-size:11px;color:var(--muted);margin-bottom:16px">Define a ordem em que as séries se revezam.</div>
 
       <div class="perfil-field full" style="margin-bottom:16px">
         <label>Séries da fila principal <span style="font-family:DM Mono,monospace;font-size:10px;color:var(--muted)">(seguem ordem circular)</span></label>
@@ -1045,28 +1045,6 @@ if (window.supabase) window._supabaseCreateClient = window.supabase.createClient
         <div id="config-complementares" style="display:flex;flex-direction:column;gap:6px;margin-top:8px"></div>
       </div>
 
-
-      <div class="perfil-field full" style="margin-bottom:16px">
-        <label>Dias de treino disponíveis</label>
-        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px">
-          <label style="display:flex;align-items:center;gap:6px;font-family:DM Mono,monospace;font-size:12px;cursor:pointer"><input type="checkbox" id="cfg-dia-Segunda" onchange="saveConfigTreino()"> Segunda</label>
-          <label style="display:flex;align-items:center;gap:6px;font-family:DM Mono,monospace;font-size:12px;cursor:pointer"><input type="checkbox" id="cfg-dia-Terca" onchange="saveConfigTreino()"> Terça</label>
-          <label style="display:flex;align-items:center;gap:6px;font-family:DM Mono,monospace;font-size:12px;cursor:pointer"><input type="checkbox" id="cfg-dia-Quarta" onchange="saveConfigTreino()"> Quarta</label>
-          <label style="display:flex;align-items:center;gap:6px;font-family:DM Mono,monospace;font-size:12px;cursor:pointer"><input type="checkbox" id="cfg-dia-Quinta" onchange="saveConfigTreino()"> Quinta</label>
-          <label style="display:flex;align-items:center;gap:6px;font-family:DM Mono,monospace;font-size:12px;cursor:pointer"><input type="checkbox" id="cfg-dia-Sexta" onchange="saveConfigTreino()"> Sexta</label>
-          <label style="display:flex;align-items:center;gap:6px;font-family:DM Mono,monospace;font-size:12px;cursor:pointer" title="Requer confirmação no dia"><input type="checkbox" id="cfg-dia-Sabado" onchange="saveConfigTreino()"> Sábado*</label>
-          <label style="display:flex;align-items:center;gap:6px;font-family:DM Mono,monospace;font-size:12px;color:var(--muted)" title="Sem treino de força"><input type="checkbox" disabled> Domingo</label>
-        </div>
-        <div style="font-family:DM Mono,monospace;font-size:10px;color:var(--muted);margin-top:4px">* Sábado requer confirmação no dia. Domingo não permite treino de força.</div>
-      </div>
-
-      <div class="perfil-grid">
-        <div class="perfil-field">
-          <label>Intervalo mínimo entre séries intercaladas (dias)</label>
-          <input type="number" id="cfg-intervalo" min="1" max="7" placeholder="2" oninput="saveConfigTreino()"
-            style="font-family:DM Mono,monospace;font-size:13px;background:var(--surface2);border:1px solid var(--border);border-radius:6px;padding:6px 10px;color:var(--text);outline:none;width:100%">
-        </div>
-      </div>
     </div>
 
     <div class="perfil-section">
@@ -2352,10 +2330,6 @@ function getDefaultConfigTreino() {
       var coreS = (state.series || []).find(function(s) { return s.id === 'score'; });
       return coreS ? [{ label: coreS.label, freqApos: 'todos' }] : [];
     })(),
-    entradaFila: filaPrincipal[0] || 'A',
-    posicaoFila: 0, // current position in the static queue
-    diasTreino: ['Segunda','Terça','Quarta','Quinta','Sexta'],
-    intervaloMinimo: 2
   };
 }
 
@@ -2478,32 +2452,6 @@ function loadConfigTreino() {
     tbl3 += '</table>';
     container3.innerHTML = tbl3;
   }
-
-  // ── Entrada fila ──
-  var sel = document.getElementById('cfg-entrada-fila');
-  if (sel) {
-    sel.innerHTML = '';
-    var fp = cfg.filaPrincipal || [];
-    fp.forEach(function(label) {
-      var s = series.find(function(s) { return s.label === label; });
-      var opt = document.createElement('option');
-      opt.value = label;
-      opt.textContent = label + (s ? ' — ' + s.name : '');
-      opt.selected = label === (cfg.entradaFila || fp[0]);
-      sel.appendChild(opt);
-    });
-  }
-
-  // ── Dias treino ──
-  var diasMap = { 'Segunda': 'Segunda', 'Terca': 'Terça', 'Quarta': 'Quarta', 'Quinta': 'Quinta', 'Sexta': 'Sexta', 'Sabado': 'Sábado' };
-  Object.keys(diasMap).forEach(function(id) {
-    var el = document.getElementById('cfg-dia-' + id);
-    if (el) el.checked = cfg.diasTreino && cfg.diasTreino.indexOf(diasMap[id]) !== -1;
-  });
-
-  // ── Intervalo ──
-  var intEl = document.getElementById('cfg-intervalo');
-  if (intEl) intEl.value = cfg.intervaloMinimo || 2;
 }
 
 function moverFilaPrincipal(label, dir) {
@@ -2562,46 +2510,15 @@ function saveConfigTreino() {
     }
   });
 
-  // Entrada fila
-  var sel = document.getElementById('cfg-entrada-fila');
-  var entradaFila = sel ? sel.value : (filaPrincipal[0] || 'A');
-
-  // Dias treino
-  var diasMap = { 'Segunda': 'Segunda', 'Terca': 'Terça', 'Quarta': 'Quarta', 'Quinta': 'Quinta', 'Sexta': 'Sexta', 'Sabado': 'Sábado' };
-  var diasTreino = [];
-  Object.keys(diasMap).forEach(function(id) {
-    var el = document.getElementById('cfg-dia-' + id);
-    if (el && el.checked) diasTreino.push(diasMap[id]);
-  });
-
-  var intEl = document.getElementById('cfg-intervalo');
-  var intervalo = intEl ? (parseInt(intEl.value) || 2) : 2;
-
   if (!state.perfil) state.perfil = Object.assign({}, DEFAULT_PERFIL);
-  var prevCfg = state.perfil.configTreino || {};
+  // Só o que a rotação usa. Até a v0.9.2.51 a configuração também guardava a série de entrada
+  // da fila, a posição, os dias de treino disponíveis e o intervalo mínimo — campos do plano de
+  // semanas, que nada mais lia; dois deles ainda apareciam no Perfil sem efeito nenhum.
   state.perfil.configTreino = {
     filaPrincipal: filaPrincipal,
     intercaladas: intercaladas,
-    complementares: complementares,
-    entradaFila: entradaFila,
-    posicaoFila: prevCfg.posicaoFila || 0,
-    diasTreino: diasTreino,
-    intervaloMinimo: intervalo
+    complementares: complementares
   };
-
-  // Rebuild entrada fila select options
-  var sel2 = document.getElementById('cfg-entrada-fila');
-  if (sel2) {
-    sel2.innerHTML = '';
-    filaPrincipal.forEach(function(label) {
-      var s = (state.series || []).find(function(s) { return s.label === label; });
-      var opt = document.createElement('option');
-      opt.value = label;
-      opt.textContent = label + (s ? ' — ' + s.name : '');
-      opt.selected = label === entradaFila;
-      sel2.appendChild(opt);
-    });
-  }
 
   saveState();
   // Re-render to update disabled states across sections
@@ -2684,14 +2601,12 @@ function buildPerfilTexto() {
     (p.obs ? '\n- Obs: ' + p.obs : '') +
     bikeCtx + '\n' +
     '\nCICLISMO:\n' +
-    (p.bikeModelo ? '- Bike: ' + p.bikeModelo + '\n' : '- Bike: Colnago\n') +
-    (p.bikeGps ? '- GPS: ' + p.bikeGps + ' (registra distância, tempo, velocidade média)\n' : '- GPS: GEOID CC-700\n') +
+    (p.bikeModelo ? '- Bike: ' + p.bikeModelo + '\n' : '') +
+    (p.bikeGps ? '- GPS: ' + p.bikeGps + ' (registra distância, tempo, velocidade média)\n' : '') +
     '- Meta: ' + (p.bikeRides || '4') + ' rides/semana, ' + (p.bikeDuracao || '1-2h') + ' cada. Z2 predominante, Z4 1x/semana.\n' +
     (p.bikeObjetivo ? '- Objetivo ciclismo: ' + p.bikeObjetivo + '\n' : '') +
     '- Timing preferido: ' + (p.bikeTiming === 'manha' ? 'manhã' : p.bikeTiming === 'noite' ? 'noite' : 'flexível (manhã ou noite)') + '.\n' +
-    (pern
-      ? '- REGRAS ABSOLUTAS: bike NUNCA em dia ' + pern + ' (pernas). Sábado e Domingo são elegíveis para bike. Tendão patelar direito: sem sprints, cadência alta.\n'
-      : '- REGRAS ABSOLUTAS: Sábado e Domingo são elegíveis para bike. Tendão patelar direito: sem sprints, cadência alta.\n') +
+    '- Sábado e Domingo são elegíveis para bike. Tendão patelar direito: sem sprints, cadência alta.\n' +
     '- Bike antes da musculação: reduza intensidade da musculação. Bike após ' + outras.join('/') + ': Z2 apenas, nunca Z4.\n' +
     (p.bikeObs ? '- Obs ciclismo: ' + p.bikeObs + '\n' : '');
     // bikeCtx aparecia AQUI tambem, alem de logo acima do bloco CICLISMO: o mesmo paragrafo
@@ -2914,11 +2829,10 @@ function _diasDesde(label) {
   return u ? u.dias : null;
 }
 
-// O próximo treino, já considerando o interruptor PEDAL HOJE.
-//
-// Pedal é prioridade máxima do usuário — ele só não pedala por impedimento fora do controle
-// dele. Então com PEDAL = SIM a série de pernas é PULADA, nunca perdida: ela continua na frente
-// e entra na primeira vez em que houver uma noite sem pedal.
+// Pedal e pernas no mesmo dia (v0.9.2.52): a regra "com pedal hoje, pernas é adiada" foi
+// ELIMINADA a pedido do usuário — pedal de manhã não impede pernas à noite. O interruptor
+// PEDAL HOJE e o pedal registrado continuam indo para a IA como informação (com o horário,
+// quando já registrado), e a fila não pula mais a série de pernas.
 // Pedal de HOJE: fato antes de intenção (v0.9.2.08).
 // O interruptor sempre foi previsão — "pretendo pedalar hoje". Depois que um ride do dia está
 // registrado, isso deixou de ser previsão: aconteceu. Manter o botão alternável ali permitia
@@ -2935,6 +2849,17 @@ function _pedalRegistradoHoje() {
   });
 }
 
+// Ride registrado hoje, com a hora (o carimbo `date` traz dia e hora reais).
+function _rideDeHoje() {
+  var hoje = _diaLocal(new Date());
+  var r = (state.bikeHistory || []).filter(function(x) { return x && x.date && _diaLocal(x.date) === hoje; })
+    .sort(function(a, b) { return new Date(a.date) - new Date(b.date); })[0];
+  if (!r) return null;
+  var d = new Date(r.date);
+  var temHora = !(d.getHours() === 0 && d.getMinutes() === 0);
+  return { ride: r, hora: temHora ? d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : null };
+}
+
 function _pedalHoje() {
   if (_pedalRegistradoHoje()) return true;
   return state.pedalHoje !== false;   // padrão SIM
@@ -2947,22 +2872,12 @@ function _proximoTreino() {
   var pedal = _pedalHoje();
 
   var alvo = _serieNaFila(rot, null);
-  var adiada = null;
-
-  if (pedal && labelPernas && alvo === labelPernas) {
-    var alternativa = _serieNaFila(rot, [labelPernas]);
-    if (alternativa) { adiada = labelPernas; alvo = alternativa; }
-  }
-
   var serie = (state.series || []).find(function(x) { return x.label === alvo; }) || null;
-  var serieAdiada = adiada ? (state.series || []).find(function(x) { return x.label === adiada; }) : null;
 
   return {
     label: alvo,
     serie: serie,
     pedalHoje: pedal,
-    adiada: adiada,
-    serieAdiada: serieAdiada,
     diasSemPernas: labelPernas ? _diasDesde(labelPernas) : null,
     diasSemTreinar: _diasDesde(null),
     ultimo: _ultimoTreino(null),
@@ -3038,32 +2953,13 @@ function _textoRotacao() {
     var ultRide = rides.length ? Math.max.apply(null, rides.map(function(r) { return r.dia; })) : null;
     l.push('  CARGA DE CICLISMO RECENTE — ' + cargas.join(' | ') +
       (ultRide !== null ? ' | último ride há ' + Math.round((z.getTime() - ultRide) / MSd) + ' dia(s)' : ' | nenhum ride registrado'));
+    var rideHoje = _rideDeHoje();
     l.push('  PEDAL HOJE: ' + (p.pedalHoje ? 'SIM' : 'NÃO') +
-      (_pedalRegistradoHoje() ? ' (ride de hoje JÁ REGISTRADO — as pernas já rodaram, não é previsão)' : ''));
+      (rideHoje ? ' (já registrado' + (rideHoje.hora ? ', às ' + rideHoje.hora : '') + ')' : ''));
     if (p.labelPernas) {
-      var linha = '  Série de pernas (' + nomeDe(p.labelPernas) + '): ' +
-        (p.diasSemPernas === null ? 'nunca registrada' : 'último registro há ' + p.diasSemPernas + ' dia(s)');
-      if (p.adiada) linha += ' — ADIADA AGORA pelo pedal: continua na frente da fila e entra na primeira noite sem pedal';
-      l.push(linha);
+      l.push('  Série de pernas (' + nomeDe(p.labelPernas) + '): ' +
+        (p.diasSemPernas === null ? 'nunca registrada' : 'último registro há ' + p.diasSemPernas + ' dia(s)'));
     }
-
-    l.push('');
-    l.push('RESTRIÇÃO PEDAL × PERNAS (absoluta — decisão do usuário, não negociável):');
-    l.push('  - Pedalar é prioridade máxima. Ele só deixa de pedalar por impedimento fora do controle dele (frio, chuva).');
-    l.push('  - Em dia de pedal ele NÃO treina pernas. A série de pernas é ADIADA, nunca perdida.');
-    l.push('  - Com PEDAL HOJE = SIM, NÃO prescreva treino de pernas.');
-    // A restricao e de MESMO DIA (v0.9.2.34). Havia aqui uma segunda regra — "carga de ciclismo
-    // ACUMULADA impede pernas mesmo numa noite livre" — que nunca foi do usuario e afirmava como
-    // fato que qualquer volume recente mantem as pernas carregadas. Como ele pedala toda semana,
-    // a IA sempre tinha a "razao positiva" pronta e nunca recomendava pernas, nem com a vez da
-    // fila sendo delas, 14 dias de espera e zero ride em 3 dias (reproduzido com o dado real).
-    // A frequencia de pernas na fila ja foi definida pelo usuario considerando o ciclismo;
-    // descontar o ciclismo de novo aqui conta a mesma carga duas vezes.
-    l.push('  - A restrição é de MESMO DIA. Pedal em outros dias NÃO impede o treino de pernas: a frequência da série de pernas na fila já foi definida pelo usuário considerando o ciclismo. Não aplique um segundo desconto por carga de ciclismo acumulada.');
-    l.push('  - Com PEDAL HOJE = NÃO e a vez da fila sendo a série de pernas, recomende a série de pernas. Ciclismo recente pode ser citado no motivo como informação para a execução, NUNCA como razão para trocar de série.');
-    l.push('  - NÃO proponha meio-termo (pernas leve, volume reduzido, sem excêntrico): histórico de tendão patelar direito desaconselha. Ou pernas cheio, ou pedal.');
-    l.push('  - Em dia de pedal, ' + _rotulosSeries(p.labelPernas).join('/') + ' são a alternativa: praticamente não tocam quadríceps, glúteo, posterior e panturrilha. Não há treino a inventar — são os que já existem.');
-    l.push('  - Se os adiamentos estiverem se acumulando (muitos dias sem pernas), APONTE isso e sugira abrir uma noite sem pedal. A decisão é do usuário; não a tome por ele.');
 
     return l.join('\n');
   } catch (e) {
@@ -3603,7 +3499,6 @@ async function avaliarProximoTreino() {
     (rot ? 'Pela ordem da fila, a vez é da ' + rot + ' — mas a ordem é apenas um dos critérios.\n' : '') +
     'Considere: há quantos dias cada série não acontece, a cadência de treino, o pedal de hoje e as ' +
     'restrições do perfil. ' +
-    'É legítimo sugerir pernas mesmo com pedal previsto, se a espera já estiver longa demais. ' +
     'O motivo deve citar os números que sustentam a escolha.' +
     (ctx ? '\n\n' + ctx : '');
 
@@ -3953,11 +3848,10 @@ function _projAcaoAlvo(exercicios, alvo) {
 //
 //   1. Nome que não existe na Biblioteca  -> BLOQUEIA. O registro grava o que existe na série; um
 //      nome solto viraria carga órfã, sem histórico e sem progressão.
-//   2. Exercício de PERNAS em dia de pedal -> BLOQUEIA. Não é preferência de catálogo, é a regra
-//      do tendão patelar: perna e bike não dividem o mesmo dia. Era isso que a trava antiga estava
-//      protegendo sem dizer, e é a única parte dela que não pode afrouxar.
-//   3. Exercício de OUTRA série, fora dos dois casos acima -> PASSA, e a confirmação diz de onde
-//      ele veio. Era esta a recusa que impedia pôr hiperextensão num dia de ombro.
+//   2. Exercício de PERNAS em dia de pedal -> bloqueava até a v0.9.2.51. A regra "perna e bike
+//      não dividem o mesmo dia" foi eliminada pelo usuário (pedal de manhã não impede pernas à
+//      noite), e com ela este bloqueio.
+//   3. Exercício de OUTRA série -> PASSA, e a confirmação diz de onde ele veio. Era esta a recusa que impedia pôr hiperextensão num dia de ombro.
 function _projExercicioPermitido(nome) {
   var k = String(nome || '').trim().toLowerCase();
   var achado = null, serieDele = null;
@@ -3968,11 +3862,6 @@ function _projExercicioPermitido(nome) {
   });
   if (!achado) return { ok: false, motivo: '"' + nome + '" não existe na Biblioteca' };
 
-  var pernas = _serieDePernas();
-  if (_pedalHoje() && pernas && serieDele && serieDele.id === pernas.id) {
-    return { ok: false, motivo: '"' + achado.name + '" é de ' + pernas.label +
-             ' (pernas) e hoje tem pedal — perna e bike não dividem o mesmo dia' };
-  }
   return { ok: true, ex: achado, serie: serieDele };
 }
 
@@ -12033,6 +11922,7 @@ function verificarDuplicatasHistoricoCompleto() {
     });
   });
 
+  if (!apiKey) { toast('Cadastre a chave da API no Perfil para usar a IA.'); return; }
   toast('Verificando biblioteca e histórico com a IA...');
 
   var prompt = buildDuplicatasPrompt(bibliotecaNames, Array.from(historicoNomes));
