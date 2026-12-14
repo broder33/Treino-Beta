@@ -977,6 +977,17 @@ if (window.supabase) window._supabaseCreateClient = window.supabase.createClient
   .proj-menu { position: absolute; right: 0; top: 40px; z-index: 20; min-width: 200px; padding: 4px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface2); box-shadow: 0 8px 24px rgba(0,0,0,.5); }
   .proj-menu button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 11px 12px; border: none; border-radius: 6px; background: transparent; color: var(--text); font-family: 'DM Sans', sans-serif; font-size: 13px; text-align: left; cursor: pointer; }
   .proj-menu button:active, .proj-menu button:hover { background: rgba(255,255,255,.06); }
+  .alt-item { display: flex; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+  .alt-img { width: 84px; height: 84px; flex-shrink: 0; border-radius: 8px; background: var(--surface2); object-fit: cover; }
+  .alt-img.vazio { display: flex; align-items: center; justify-content: center; font-family: DM Mono, monospace; font-size: 9px; color: var(--muted); text-align: center; }
+  .alt-corpo { flex: 1; min-width: 0; }
+  .alt-nome { font-family: DM Sans, sans-serif; font-size: 14px; color: var(--text); }
+  .alt-sub { font-family: DM Mono, monospace; font-size: 10px; color: var(--muted); margin-top: 2px; }
+  .alt-acoes { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin-top: 8px; }
+  .alt-usar { min-height: 34px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--accent); background: transparent; color: var(--accent);
+    font-family: DM Mono, monospace; font-size: 10px; letter-spacing: 1px; cursor: pointer; }
+  .alt-link { font-family: DM Mono, monospace; font-size: 10px; color: var(--muted); text-decoration: underline; cursor: pointer;
+    display: inline-block; padding: 8px 2px; background: none; border: none; }
   .proj-menu .perigo { color: var(--danger); border-top: 1px solid var(--border); border-radius: 0 0 6px 6px; margin-top: 2px; }
   .proj-ex-obs { flex: 1 1 100%; min-width: 0; margin-top: -4px; font-size: 11px; line-height: 1.35; color: var(--muted); order: 2; }
   .proj-ex-campos { flex: 1 1 100%; min-width: 0; display: flex; align-items: center; gap: 4px; order: 3; }
@@ -998,7 +1009,7 @@ if (window.supabase) window._supabaseCreateClient = window.supabase.createClient
   <div class="header-brand">
     <div class="logo">TREINO</div>
     <div class="header-meta">
-      <span class="header-version">v0.9.2.59</span>
+      <span class="header-version">v0.9.2.60</span>
       <span id="dbStamp" title="Última atualização dos dados">⟳ —</span>
     </div>
   </div>
@@ -1056,6 +1067,11 @@ if (window.supabase) window._supabaseCreateClient = window.supabase.createClient
     <div class="perfil-section">
       <div class="perfil-section-title">COMPOSIÇÃO CORPORAL</div>
       <div id="bio-painel"></div>
+    </div>
+
+    <div class="perfil-section">
+      <div class="perfil-section-title">ACADEMIA E EXERCÍCIOS</div>
+      <div id="academia-painel"></div>
     </div>
 
     <div class="perfil-section">
@@ -2361,6 +2377,7 @@ function loadPerfil() {
   if (bikeTimingEl && p.bikeTiming) bikeTimingEl.value = p.bikeTiming;
   loadConfigTreino();
   renderBio();
+  renderAcademia();
 }
 
 function getDefaultConfigTreino() {
@@ -4013,6 +4030,207 @@ function _projMenuFora(ev) {
   var m = document.getElementById('proj-menu');
   if (m && !m.contains(ev.target)) _projMenuFechar();
 }
+// ═══ ALTERNATIVAS — "MÁQUINA OCUPADA" (v0.9.2.60) ═══
+// Sugere, para um exercício do treino projetado, os da mesma FAMÍLIA do catálogo (mesmo padrão de
+// movimento) que existem na academia do usuário. Primeiro os que já estão na Biblioteca dele (têm
+// carga conhecida), depois os do catálogo. Trocar põe o escolhido no lugar, com a carga dele se
+// houver histórico; o registro grava o exercício feito de verdade, e cada um mantém a própria
+// progressão. Exercício novo para o usuário entra na Biblioteca da série ao ser escolhido.
+var ACADEMIA_TIPOS = {
+  completa: { rotulo: 'Academia completa', eq: null },
+  casa: { rotulo: 'Em casa / só pesos livres', eq: ['halteres', 'peso-corporal', 'elastico', 'kettlebell', 'anilha', 'barra-w', 'barra'] }
+};
+function _academia() {
+  var a = (state.perfil && state.perfil.academia) || {};
+  return { nome: a.nome || '', tipo: ACADEMIA_TIPOS[a.tipo] ? a.tipo : 'completa', sem: Array.isArray(a.sem) ? a.sem : [] };
+}
+function _academiaSalvar(a) {
+  state.perfil = Object.assign({}, state.perfil, { academia: a });
+}
+function _catDisponivel(c) {
+  var a = _academia();
+  if (a.sem.indexOf(c.id) >= 0) return false;
+  var eq = ACADEMIA_TIPOS[a.tipo].eq;
+  return !eq || eq.indexOf(c.eq) >= 0;
+}
+// Nome de um exercício do catálogo no padrão do usuário (Perfil): português ou internacional.
+function _catNomeUsuario(c) {
+  if ((state.perfil || {}).nomesExercicios === 'en' && c.en) {
+    return c.en.replace(/(^|\s|-)([a-z])/g, function(m, p1, p2) { return p1 + p2.toUpperCase(); });
+  }
+  return c.nome;
+}
+function _catImagem(c, n) {
+  return c && c.fedb ? 'https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/' + c.fedb + '/' + (n || 0) + '.jpg' : '';
+}
+function _catVideo(c) {
+  return 'https://www.youtube.com/results?search_query=' + encodeURIComponent(c.nome + ' execução');
+}
+// Exercício da Biblioteca do usuário com este código (qualquer série).
+function _bibPorCid(cid) {
+  var achado = null;
+  (state.series || []).forEach(function(s) {
+    (s.exercises || []).forEach(function(e) { if (!achado && e.cid === cid) achado = { ex: e, serie: s }; });
+  });
+  return achado;
+}
+function _cidDoExercicio(nome) {
+  var achado = null;
+  (state.series || []).forEach(function(s) {
+    (s.exercises || []).forEach(function(e) {
+      if (!achado && e.cid && String(e.name).trim().toLowerCase() === String(nome).trim().toLowerCase()) achado = e.cid;
+    });
+  });
+  return achado || _catIdDoNome(nome);
+}
+
+var _altIndice = null;
+function altAbrir(i) {
+  var dec = _serieDecidida();
+  if (!dec || !dec.treino || !dec.treino.exercicios[i]) return;
+  _altIndice = i;
+  _altRender();
+  var cb = document.getElementById('modal-confirm');
+  if (cb) cb.style.display = 'none';
+  modalCallback = null;
+  document.getElementById('modal').classList.add('open');
+}
+
+function _altRender() {
+  var dec = _serieDecidida();
+  var item = dec && dec.treino ? dec.treino.exercicios[_altIndice] : null;
+  if (!item) { closeModal(); return; }
+  var cid = _cidDoExercicio(item.nome);
+  var cat = cid ? _catIndice().porId[cid] : null;
+  document.getElementById('modal-title').textContent = 'NO LUGAR DE ' + String(item.nome).toUpperCase();
+  var corpo = '';
+  if (!cat || !cat.familia) {
+    corpo = '<p style="font-family:DM Sans,sans-serif;font-size:13px;color:var(--muted);line-height:1.5">' +
+      'Este exercício não está no catálogo, então o app não sabe quais são equivalentes. ' +
+      'Peça uma troca pelo chat do próximo treino.</p>';
+  } else {
+    var noTreino = {};
+    dec.treino.exercicios.forEach(function(x) { var c = _cidDoExercicio(x.nome); if (c) noTreino[c] = true; });
+    var prep = function(filtro) { return CATALOGO.exercicios.filter(function(c) {
+      return c.id !== cat.id && !noTreino[c.id] && _catDisponivel(c) && filtro(c);
+    }).map(function(c) {
+      var bib = _bibPorCid(c.id);
+      return { c: c, bib: bib, nome: bib ? bib.ex.name : _catNomeUsuario(c), exec: bib ? _cargaExecutada(bib.ex.name) : null };
+    }).sort(function(a, b) {
+      return ((b.bib ? 1 : 0) - (a.bib ? 1 : 0)) || ((b.exec ? 1 : 0) - (a.exec ? 1 : 0)) ||
+        (a.c.nivel === b.c.nivel ? 0 : a.c.nivel === 'ini' ? -1 : 1) || a.nome.localeCompare(b.nome);
+    }); };
+    // 1º o mesmo movimento (família); 2º outros exercícios do mesmo grupo muscular, que cobrem o
+    // músculo quando a família é pequena (a cadeira extensora só tem a versão unilateral e o sissy).
+    var lista = prep(function(c) { return c.familia === cat.familia; });
+    var outros = prep(function(c) { return c.familia !== cat.familia && c.grupo === cat.grupo; }).slice(0, 8);
+    var EQ = { barra: 'barra', 'barra-w': 'barra W', halteres: 'halteres', polia: 'polia', maquina: 'máquina', smith: 'smith',
+               'peso-corporal': 'peso corporal', kettlebell: 'kettlebell', elastico: 'elástico', anilha: 'anilha' };
+    var GRUPO = { peito: 'peito', costas: 'costas', ombros: 'ombros', biceps: 'bíceps', triceps: 'tríceps', antebraco: 'antebraço',
+                  trapezio: 'trapézio', quadriceps: 'quadríceps', posteriores: 'posteriores', gluteos: 'glúteos', panturrilha: 'panturrilha',
+                  adutores: 'adutores', abdutores: 'abdutores', abdomen: 'abdômen', lombar: 'lombar' };
+    var titulo = function(t) { return '<div class="bio-sub" style="margin-top:10px">' + t + '</div>'; };
+    var cartao = function(o) {
+        var img = _catImagem(o.c, 0);
+        var sub = (EQ[o.c.eq] || o.c.eq) + (o.exec ? ' · último: ' + escHtml((o.exec.sets ? o.exec.sets + ' · ' : '') + o.exec.weight) :
+                                            o.bib ? ' · na sua Biblioteca' : ' · novo para você');
+        return '<div class="alt-item">' +
+          (img ? '<img class="alt-img" loading="lazy" src="' + img + '" alt="" onerror="this.outerHTML=\'<div class=&quot;alt-img vazio&quot;>sem imagem</div>\'">'
+               : '<div class="alt-img vazio">sem imagem</div>') +
+          '<div class="alt-corpo"><div class="alt-nome">' + escHtml(o.nome) + '</div>' +
+            (o.nome.toLowerCase() !== o.c.nome.toLowerCase() ? '<div class="alt-sub">' + escHtml(o.c.nome) + '</div>' : '') +
+            '<div class="alt-sub">' + sub + '</div>' +
+            '<div class="alt-acoes">' +
+              '<button class="alt-usar" onclick="altUsar(\'' + o.c.id + '\')">USAR ESTE</button>' +
+              '<a class="alt-link" href="' + _catVideo(o.c) + '" target="_blank" rel="noopener">▶ ver execução</a>' +
+              '<button class="alt-link" onclick="altSemNaAcademia(\'' + o.c.id + '\')">não tem na academia</button>' +
+            '</div></div></div>';
+    };
+    corpo = titulo('MESMO MOVIMENTO') + (lista.length ? lista.map(cartao).join('')
+              : '<p style="font-family:DM Sans,sans-serif;font-size:12px;color:var(--muted)">Nenhum disponível na sua academia.</p>') +
+            (outros.length ? titulo('OUTROS PARA ' + (GRUPO[cat.grupo] || cat.grupo).toUpperCase()) + outros.map(cartao).join('') : '');
+  }
+  document.getElementById('modal-body').innerHTML = corpo;
+}
+
+function altUsar(cid) {
+  var dec = _serieDecidida();
+  var item = dec && dec.treino ? dec.treino.exercicios[_altIndice] : null;
+  var c = _catIndice().porId[cid];
+  if (!item || !c) return;
+  var bib = _bibPorCid(cid);
+  var nome = bib ? bib.ex.name : _catNomeUsuario(c);
+  var exec = bib ? _cargaExecutada(nome) : null;
+  var original = item.nome;
+  pushUndo('Trocar por alternativa');
+  // Exercício novo para o usuário entra na Biblioteca da série do treino: sem isso o registro
+  // gravaria um nome que nenhuma Biblioteca conhece e a próxima projeção não saberia dele.
+  if (!bib) {
+    var serie = (state.series || []).find(function(s) { return s.label === dec.label; });
+    if (serie) serie.exercises.push({ id: 'x' + Date.now().toString(36), name: nome, cid: cid, sets: item.sets || '',
+      weight: '—', rest: item.rest || '', notes: '', isCore: false, status: 'undone' });
+  }
+  dec.treino.exercicios[_altIndice] = {
+    nome: nome, sets: (exec && exec.sets) || item.sets || '', weight: (exec && exec.weight) || '',
+    rest: item.rest || '', status: item.status || '',
+    obs: 'No lugar de ' + original + ' (máquina ocupada).' + (exec ? '' : ' Carga a definir: comece leve.')
+  };
+  saveState();
+  closeModal();
+  renderAgendaLinear();
+  toast('Trocado por ' + nome);
+}
+
+function altSemNaAcademia(cid) {
+  var a = _academia();
+  if (a.sem.indexOf(cid) < 0) a.sem.push(cid);
+  _academiaSalvar(a);
+  saveState();
+  _altRender();
+  toast('Não será mais sugerido');
+}
+
+function renderAcademia() {
+  var el = document.getElementById('academia-painel');
+  if (!el) return;
+  var a = _academia(), p = state.perfil || {};
+  var sel = function(id, opcoes, atual, onch) {
+    return '<select id="' + id + '" onchange="' + onch + '">' + opcoes.map(function(o) {
+      return '<option value="' + o[0] + '"' + (o[0] === atual ? ' selected' : '') + '>' + o[1] + '</option>';
+    }).join('') + '</select>';
+  };
+  el.innerHTML =
+    '<div class="perfil-grid">' +
+      '<div class="perfil-field"><label>Academia</label><input type="text" id="acad-nome" value="' + escHtml(a.nome) + '" placeholder="Ex: Force One Londrina" oninput="academiaSalvarCampos()"></div>' +
+      '<div class="perfil-field"><label>Tipo</label>' + sel('acad-tipo', Object.keys(ACADEMIA_TIPOS).map(function(k) { return [k, ACADEMIA_TIPOS[k].rotulo]; }), a.tipo, 'academiaSalvarCampos()') + '</div>' +
+      '<div class="perfil-field"><label>Nomes de exercícios novos</label>' + sel('acad-nomes', [['pt', 'Em português'], ['en', 'Internacional (inglês)']], p.nomesExercicios === 'en' ? 'en' : 'pt', 'academiaSalvarCampos()') + '</div>' +
+    '</div>' +
+    (a.sem.length
+      ? '<div style="margin-top:12px"><div class="bio-form-rot" style="margin-bottom:6px">NÃO TEM NESTA ACADEMIA</div>' +
+        a.sem.map(function(cid) {
+          var c = _catIndice().porId[cid];
+          return '<div class="bio-linha"><div class="bio-linha-txt">' + escHtml(c ? _catNomeUsuario(c) : cid) + '</div>' +
+            '<button class="alt-link" onclick="academiaVoltar(\'' + cid + '\')">tem, sim</button></div>';
+        }).join('') + '</div>'
+      : '<div style="font-family:DM Mono,monospace;font-size:10px;color:var(--muted);margin-top:10px">' +
+        'Quando uma alternativa sugerida não existir na sua academia, toque em "não tem na academia" e ela não aparece mais.</div>');
+}
+function academiaSalvarCampos() {
+  var a = _academia();
+  a.nome = (document.getElementById('acad-nome').value || '').trim();
+  a.tipo = document.getElementById('acad-tipo').value;
+  _academiaSalvar(a);
+  state.perfil.nomesExercicios = document.getElementById('acad-nomes').value;
+  saveState();
+}
+function academiaVoltar(cid) {
+  var a = _academia();
+  a.sem = a.sem.filter(function(x) { return x !== cid; });
+  _academiaSalvar(a);
+  saveState();
+  renderAcademia();
+}
+
 function _projMenuAbrir(ev, i) {
   ev.stopPropagation();
   var jaAberto = document.getElementById('proj-menu');
@@ -4027,6 +4245,7 @@ function _projMenuAbrir(ev, i) {
   m.innerHTML =
     (i > 0 ? '<button onclick="_projMenuFechar();_projMoverPara(' + i + ',\'inicio\')">\u2912 Mover para o início</button>' : '') +
     (i < n - 1 ? '<button onclick="_projMenuFechar();_projMoverPara(' + i + ',\'fim\')">\u2913 Mover para o fim</button>' : '') +
+    '<button onclick="_projMenuFechar();altAbrir(' + i + ')">\u21c4 Máquina ocupada? Ver alternativas</button>' +
     '<button class="perigo" onclick="_projMenuFechar();_projRemover(' + i + ')">' +
       '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg>' +
       'Remover do treino</button>';
