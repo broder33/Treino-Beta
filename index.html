@@ -964,7 +964,7 @@ if (window.supabase) window._supabaseCreateClient = window.supabase.createClient
   <div class="header-brand">
     <div class="logo">TREINO</div>
     <div class="header-meta">
-      <span class="header-version">v0.9.2.54</span>
+      <span class="header-version">v0.9.2.55</span>
       <span id="dbStamp" title="Última atualização dos dados">⟳ —</span>
     </div>
   </div>
@@ -4476,7 +4476,7 @@ function renderProximoTreino() {
     return '<button ' + (travado ? 'disabled title="Pedal já registrado hoje — não é mais uma previsão"'
                                  : 'onclick="alternarPedalHoje()"') +
       ' style="font-family:DM Mono,monospace;font-size:10px;' +
-      'letter-spacing:1px;padding:4px 12px;border-radius:8px;cursor:' + (travado ? 'default' : 'pointer') +
+      'letter-spacing:1px;min-height:34px;min-width:56px;padding:0 14px;border-radius:8px;cursor:' + (travado ? 'default' : 'pointer') +
       ';border:1px solid ' + (lig ? 'var(--accent)' : 'var(--border)') +
       ';color:' + (lig ? 'var(--accent)' : 'var(--muted)') +
       ';background:' + (lig ? 'rgba(232,255,60,.07)' : 'transparent') + '">' +
