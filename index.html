@@ -475,7 +475,30 @@ if (window.supabase) window._supabaseCreateClient = window.supabase.createClient
   .status-btn.skipped { border-color: var(--skipped); color: var(--skipped); background: rgba(255,107,255,.06); }
   .status-btn.undone { border-color: var(--border); color: var(--muted); }
 
-  .ex-actions { display: flex; gap: 6px; margin-top: 10px; justify-content: flex-end; }
+  .ex-actions { display: flex; gap: 8px; margin-top: 10px; justify-content: space-between; align-items: center; }
+  .ex-actions-mover { display: flex; gap: 8px; }
+  .ex-action-btn.move { width: 40px; height: 34px; padding: 0; font-size: 14px; }
+  .ex-action-btn.remover { height: 34px; }
+  /* Configuração de revezamento: linhas empilhadas em vez de tabela — a tabela passava da tela
+     no celular e cortava os campos "prioridade" e "a cada N". */
+  .cfg-linha { background: var(--surface2); border-radius: 8px; padding: 6px 10px; margin-bottom: 6px; }
+  .cfg-linha.bloq { opacity: .35; }
+  .cfg-topo { display: flex; align-items: center; gap: 8px; min-height: 34px; }
+  .cfg-topo input[type=checkbox] { width: 20px; height: 20px; margin: 0; flex-shrink: 0; }
+  .cfg-ord { font-family: DM Mono, monospace; font-size: 10px; color: var(--muted); width: 18px; flex-shrink: 0; }
+  .cfg-lab { font-family: DM Mono, monospace; font-size: 11px; color: var(--accent); flex-shrink: 0; }
+  .cfg-nome { font-family: DM Mono, monospace; font-size: 11px; color: var(--muted); flex: 1; min-width: 0;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cfg-setas { display: flex; gap: 8px; flex-shrink: 0; }
+  .cfg-seta { width: 40px; height: 34px; padding: 0; font-family: DM Mono, monospace; font-size: 14px; background: transparent;
+    border: 1px solid var(--accent); border-radius: 6px; cursor: pointer; color: var(--accent); }
+  .cfg-grupo { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .cfg-ctrl { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 4px 0 4px 28px;
+    font-family: DM Mono, monospace; font-size: 10px; color: var(--muted); }
+  .cfg-ctrl input[type=number] { width: 48px; height: 34px; box-sizing: border-box; font-family: DM Mono, monospace; font-size: 13px;
+    background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 0 6px; color: var(--text); outline: none; text-align: center; }
+  .cfg-ctrl select { height: 34px; max-width: 100%; font-family: DM Mono, monospace; font-size: 11px; background: var(--bg);
+    border: 1px solid var(--border); border-radius: 6px; padding: 0 8px; color: var(--text); outline: none; }
   .ex-action-btn {
     font-size: 11px;
     padding: 4px 10px;
@@ -941,7 +964,7 @@ if (window.supabase) window._supabaseCreateClient = window.supabase.createClient
   <div class="header-brand">
     <div class="logo">TREINO</div>
     <div class="header-meta">
-      <span class="header-version">v0.9.2.52</span>
+      <span class="header-version">v0.9.2.53</span>
       <span id="dbStamp" title="Última atualização dos dados">⟳ —</span>
     </div>
   </div>
@@ -1385,9 +1408,11 @@ function buildExHTML(serieId, ex, idx) {
       </div>
 
       <div class="ex-actions">
-        <button class="ex-action-btn move" onclick="moveEx('${serieId}','${ex.id}',-1)">↑</button>
-        <button class="ex-action-btn move" onclick="moveEx('${serieId}','${ex.id}',1)">↓</button>
-        <button class="ex-action-btn" onclick="removeEx('${serieId}','${ex.id}')">REMOVER</button>
+        <span class="ex-actions-mover">
+          <button class="ex-action-btn move" onclick="moveEx('${serieId}','${ex.id}',-1)">↑</button>
+          <button class="ex-action-btn move" onclick="moveEx('${serieId}','${ex.id}',1)">↓</button>
+        </span>
+        <button class="ex-action-btn remover" onclick="removeEx('${serieId}','${ex.id}')">REMOVER</button>
       </div>
       <div id="notes-${ex.id}" style="display:none;margin-top:8px;font-size:11px;line-height:1.6;color:var(--muted);background:var(--surface2);border-radius:6px;padding:10px 12px"></div>
     </div>
@@ -2359,35 +2384,29 @@ function loadConfigTreino() {
     }
   }
 
-  var monoSm = 'font-family:DM Mono,monospace;font-size:11px;';
-  var monoXs = 'font-family:DM Mono,monospace;font-size:10px;';
-  var inputNum = 'width:44px;' + monoSm + 'font-size:13px;background:var(--bg);border:1px solid var(--border);border-radius:4px;padding:2px 6px;color:var(--text);outline:none;text-align:center;flex-shrink:0';
-
   // ── Fila principal ──
   var container = document.getElementById('config-fila-principal');
   if (container) {
     container.style.cssText = 'margin-top:8px';
-    var tbl1 = '<table style="border-collapse:separate;border-spacing:0 6px">';
+    var tbl1 = '';
     series.filter(function(s) { return s.id !== 'score'; }).forEach(function(s) {
       var isInFila = cfg.filaPrincipal && cfg.filaPrincipal.indexOf(s.label) !== -1;
       var orderIdx = cfg.filaPrincipal ? cfg.filaPrincipal.indexOf(s.label) : -1;
       var naIntercalada = cfg.intercaladas && cfg.intercaladas.some(function(ic) { return ic.label === s.label; });
       var naCompl = cfg.complementares && cfg.complementares.some(function(c) { return c.label === s.label; });
       var bloqueado = !isInFila && (naIntercalada || naCompl);
-      var op = bloqueado ? 'opacity:0.35;' : '';
-      tbl1 += '<tr style="background:var(--surface2);' + op + '">' +
-        '<td style="padding:8px 4px 8px 12px;vertical-align:middle"><input type="checkbox" id="cfg-fila-' + s.label + '" ' + (isInFila ? 'checked' : '') + (bloqueado ? ' disabled' : '') + ' onchange="saveConfigTreino()"></td>' +
-        '<td style="padding:8px 4px;vertical-align:middle;' + monoXs + 'color:var(--muted)">' + (isInFila ? (orderIdx+1)+'º' : '') + '</td>' +
-        '<td style="padding:8px 4px;vertical-align:middle;' + monoSm + 'color:var(--accent)">' + s.label + '</td>' +
-        '<td style="padding:8px 4px;vertical-align:middle;' + monoSm + 'color:var(--muted);white-space:nowrap">— ' + s.name + '</td>' +
-        '<td style="padding:8px 12px 8px 4px;vertical-align:middle">' + (isInFila ?
-          '<span style="display:flex;gap:4px">' +
-            '<button onclick="moverFilaPrincipal(\'' + s.label + '\',-1)" style="' + monoSm + 'padding:2px 8px;background:transparent;border:1px solid var(--accent);border-radius:4px;cursor:pointer;color:var(--accent);line-height:1">↑</button>' +
-            '<button onclick="moverFilaPrincipal(\'' + s.label + '\',1)" style="' + monoSm + 'padding:2px 8px;background:transparent;border:1px solid var(--accent);border-radius:4px;cursor:pointer;color:var(--accent);line-height:1">↓</button>' +
-          '</span>' : '') + '</td>' +
-        '</tr>';
+      tbl1 += '<div class="cfg-linha' + (bloqueado ? ' bloq' : '') + '"><div class="cfg-topo">' +
+        '<input type="checkbox" id="cfg-fila-' + s.label + '" ' + (isInFila ? 'checked' : '') + (bloqueado ? ' disabled' : '') + ' onchange="saveConfigTreino()">' +
+        '<span class="cfg-ord">' + (isInFila ? (orderIdx+1)+'º' : '') + '</span>' +
+        '<span class="cfg-lab">' + s.label + '</span>' +
+        '<span class="cfg-nome">— ' + escHtml(s.name || '') + '</span>' +
+        (isInFila ?
+          '<span class="cfg-setas">' +
+            '<button class="cfg-seta" onclick="moverFilaPrincipal(\'' + s.label + '\',-1)">↑</button>' +
+            '<button class="cfg-seta" onclick="moverFilaPrincipal(\'' + s.label + '\',1)">↓</button>' +
+          '</span>' : '') +
+        '</div></div>';
     });
-    tbl1 += '</table>';
     container.innerHTML = tbl1;
   }
 
@@ -2395,25 +2414,23 @@ function loadConfigTreino() {
   var container2 = document.getElementById('config-intercaladas');
   if (container2) {
     container2.style.cssText = 'margin-top:8px';
-    var tbl2 = '<table style="border-collapse:separate;border-spacing:0 6px">';
+    var tbl2 = '';
     series.filter(function(s) { return s.id !== 'score'; }).forEach(function(s) {
       var icCfg = cfg.intercaladas && cfg.intercaladas.find(function(ic) { return ic.label === s.label; });
       var isIntercalada = !!icCfg;
       var naFila = cfg.filaPrincipal && cfg.filaPrincipal.indexOf(s.label) !== -1;
       var naCompl = cfg.complementares && cfg.complementares.some(function(c) { return c.label === s.label; });
       var bloqueado = !isIntercalada && (naFila || naCompl);
-      var op = bloqueado ? 'opacity:0.35;' : '';
-      tbl2 += '<tr style="background:var(--surface2);' + op + '">' +
-        '<td style="padding:8px 4px 8px 12px;vertical-align:middle"><input type="checkbox" id="cfg-ic-' + s.label + '" ' + (isIntercalada ? 'checked' : '') + (bloqueado ? ' disabled' : '') + ' onchange="saveConfigTreino()"></td>' +
-        '<td style="padding:8px 4px;vertical-align:middle;' + monoSm + 'color:var(--accent)">' + s.label + '</td>' +
-        '<td style="padding:8px 4px;vertical-align:middle;' + monoSm + 'color:var(--muted);white-space:nowrap">— ' + s.name + '</td>' +
-        '<td style="padding:8px 4px;vertical-align:middle;' + monoXs + 'color:var(--muted);white-space:nowrap">a cada</td>' +
-        '<td style="padding:8px 4px;vertical-align:middle"><input type="number" min="1" max="10" value="' + (icCfg ? icCfg.freqApos : 2) + '" id="cfg-ic-freq-' + s.label + '" ' + (bloqueado ? 'disabled' : '') + ' oninput="saveConfigTreino()" style="' + inputNum + '"></td>' +
-        '<td style="padding:8px 4px;vertical-align:middle;' + monoXs + 'color:var(--muted);white-space:nowrap">princ. · prio.</td>' +
-        '<td style="padding:8px 12px 8px 4px;vertical-align:middle"><input type="number" min="1" max="10" value="' + (icCfg ? icCfg.prioridade : 1) + '" id="cfg-ic-prio-' + s.label + '" ' + (bloqueado ? 'disabled' : '') + ' oninput="saveConfigTreino()" style="' + inputNum + '"></td>' +
-        '</tr>';
+      var dis = bloqueado ? ' disabled' : '';
+      tbl2 += '<div class="cfg-linha' + (bloqueado ? ' bloq' : '') + '"><div class="cfg-topo">' +
+        '<input type="checkbox" id="cfg-ic-' + s.label + '" ' + (isIntercalada ? 'checked' : '') + dis + ' onchange="saveConfigTreino()">' +
+        '<span class="cfg-lab">' + s.label + '</span>' +
+        '<span class="cfg-nome">— ' + escHtml(s.name || '') + '</span>' +
+        '</div>' + (isIntercalada ? '<div class="cfg-ctrl">' +
+        '<span class="cfg-grupo">a cada <input type="number" min="1" max="10" value="' + icCfg.freqApos + '" id="cfg-ic-freq-' + s.label + '" oninput="saveConfigTreino()"> treinos</span>' +
+        '<span class="cfg-grupo">prioridade <input type="number" min="1" max="10" value="' + icCfg.prioridade + '" id="cfg-ic-prio-' + s.label + '" oninput="saveConfigTreino()"></span>' +
+        '</div>' : '') + '</div>';
     });
-    tbl2 += '</table>';
     container2.innerHTML = tbl2;
   }
 
@@ -2421,7 +2438,7 @@ function loadConfigTreino() {
   var container3 = document.getElementById('config-complementares');
   if (container3) {
     container3.style.cssText = 'margin-top:8px';
-    var tbl3 = '<table style="border-collapse:separate;border-spacing:0 6px">';
+    var tbl3 = '';
     var freqOpcoes = [
       { value: 'todos', label: 'Com todos os treinos' },
       { value: 'principais', label: 'Com treinos principais' },
@@ -2438,18 +2455,17 @@ function loadConfigTreino() {
       var selectOpts = freqOpcoes.map(function(o) {
         return '<option value="' + o.value + '"' + (compFreq === o.value ? ' selected' : '') + '>' + o.label + '</option>';
       }).join('');
-      var op = bloqueado ? 'opacity:0.35;' : '';
-      tbl3 += '<tr style="background:var(--surface2);' + op + '">' +
-        '<td style="padding:8px 4px 8px 12px;vertical-align:middle"><input type="checkbox" id="cfg-comp-' + s.label + '" ' + (isComp ? 'checked' : '') + (bloqueado ? ' disabled' : '') + ' onchange="saveConfigTreino()"></td>' +
-        '<td style="padding:8px 4px;vertical-align:middle;' + monoSm + 'color:var(--accent)">' + s.label + '</td>' +
-        '<td style="padding:8px 4px;vertical-align:middle;' + monoSm + 'color:var(--muted);white-space:nowrap">— ' + s.name + '</td>' +
-        '<td style="padding:8px 4px;vertical-align:middle"><select id="cfg-comp-freq-' + s.label + '" ' + (bloqueado ? 'disabled' : '') + ' onchange="saveConfigTreino()" style="' + monoSm + 'background:var(--bg);border:1px solid var(--border);border-radius:4px;padding:4px 8px;color:var(--text);outline:none">' + selectOpts + '</select></td>' +
-        '<td style="padding:8px 4px;vertical-align:middle;' + monoXs + 'color:var(--muted);white-space:nowrap">a cada</td>' +
-        '<td style="padding:8px 4px;vertical-align:middle"><input type="number" min="1" max="10" id="cfg-comp-cadax-' + s.label + '" value="' + compCadaX + '" ' + (bloqueado ? 'disabled' : '') + ' oninput="(function(el){var lbl=document.getElementById(\'cfg-comp-cadax-label-' + s.label + '\');if(lbl)lbl.textContent=parseInt(el.value)===1?\'(todos)\':\'treinos\'})(this);saveConfigTreino()" style="' + inputNum + '"></td>' +
-        '<td style="padding:8px 12px 8px 4px;vertical-align:middle;' + monoXs + 'color:var(--muted);white-space:nowrap" id="cfg-comp-cadax-label-' + s.label + '">' + (compCadaX === 1 ? '(todos)' : 'treinos') + '</td>' +
-        '</tr>';
+      var dis = bloqueado ? ' disabled' : '';
+      tbl3 += '<div class="cfg-linha' + (bloqueado ? ' bloq' : '') + '"><div class="cfg-topo">' +
+        '<input type="checkbox" id="cfg-comp-' + s.label + '" ' + (isComp ? 'checked' : '') + dis + ' onchange="saveConfigTreino()">' +
+        '<span class="cfg-lab">' + s.label + '</span>' +
+        '<span class="cfg-nome">— ' + escHtml(s.name || '') + '</span>' +
+        '</div>' + (isComp ? '<div class="cfg-ctrl">' +
+        '<select id="cfg-comp-freq-' + s.label + '" onchange="saveConfigTreino()">' + selectOpts + '</select>' +
+        '<span class="cfg-grupo">a cada <input type="number" min="1" max="10" id="cfg-comp-cadax-' + s.label + '" value="' + compCadaX + '" oninput="(function(el){var lbl=document.getElementById(\'cfg-comp-cadax-label-' + s.label + '\');if(lbl)lbl.textContent=parseInt(el.value)===1?\'(todos)\':\'treinos\'})(this);saveConfigTreino()">' +
+        ' <span id="cfg-comp-cadax-label-' + s.label + '">' + (compCadaX === 1 ? '(todos)' : 'treinos') + '</span></span>' +
+        '</div>' : '') + '</div>';
     });
-    tbl3 += '</table>';
     container3.innerHTML = tbl3;
   }
 }
@@ -4199,7 +4215,7 @@ function _chatExecutarFerramenta(nome, input) {
   }
   if (nome === 'consultar_progressao') {
     var labP = input.serie ? (_chatSerie(input.serie) || {}).label : null;
-    return { texto: _textoProgressaoCargas(120, 8, labP) || 'Sem cargas registradas.', status: 'consultando progressão de carga\u2026' };
+    return { texto: _textoProgressaoCargas(120, 8, labP, true) || 'Sem cargas registradas.', status: 'consultando progressão de carga\u2026' };
   }
   if (nome === 'consultar_core') return { texto: _textoCore(120, 8) || 'Sem registros de core.', status: 'consultando core\u2026' };
   if (nome === 'consultar_ciclismo') return { texto: _textoBike(120, 10) || 'Nenhum pedal registrado.', status: 'consultando ciclismo\u2026' };
@@ -4617,7 +4633,12 @@ function _textoHistorico(n, serie) {
 // O historico cru ja contem esses numeros, mas espalhados por sessao e em ordem invertida:
 // para enxergar que a puxada saiu de 60 e travou em 65 ha tres sessoes, o modelo teria de
 // reconstruir a serie temporal sozinho. Entregar pronto elimina esse trabalho — e o erro.
-function _textoProgressaoCargas(maxSessoes, maxPontos, serie) {
+// `detalhe` (só a ferramenta do chat): cada ponto leva a data e as séries quando mudam. Sem isso
+// o chat precisava de uma segunda consulta (histórico) para saber QUANDO cada carga aconteceu, e
+// lia as séries da última sessão como se valessem para o período todo. No contexto da projeção e
+// do Avaliar o histórico detalhado já traz data e séries das sessões recentes; repetir ali só
+// duplicaria texto.
+function _textoProgressaoCargas(maxSessoes, maxPontos, serie, detalhe) {
   maxSessoes = maxSessoes || 40;
   maxPontos = maxPontos || 6;
   var hist = _historicoCompleto().slice(0, maxSessoes);
@@ -4640,7 +4661,8 @@ function _textoProgressaoCargas(maxSessoes, maxPontos, serie) {
       porSerie[chaveSerie][nome].push({
         peso: e.weight || '—',
         sets: e.sets || '',
-        pulado: e.status && e.status !== 'done'
+        pulado: e.status && e.status !== 'done',
+        data: h.date
       });
     });
   });
@@ -4650,6 +4672,17 @@ function _textoProgressaoCargas(maxSessoes, maxPontos, serie) {
     var exs = porSerie[lab];
     var linhas = Object.keys(exs).map(function(nome) {
       var pts = exs[nome].slice(-maxPontos);
+      if (detalhe) {
+        var setsAnt = null;
+        return '  ' + nome + ': ' + pts.map(function(p) {
+          var d = new Date(p.data);
+          var t = p.peso;
+          if (p.sets && p.sets !== setsAnt) t += ' ' + p.sets;
+          setsAnt = p.sets || setsAnt;
+          if (!isNaN(d.getTime())) t += ' (' + d.toLocaleDateString('pt-BR', {day:'2-digit',month:'2-digit',year:'2-digit'}) + ')';
+          return t + (p.pulado ? ' [pulado]' : '');
+        }).join(' → ');
+      }
       var seq = pts.map(function(p) { return p.peso + (p.pulado ? '(pulado)' : ''); }).join(' → ');
       var ult = pts[pts.length - 1];
       return '  ' + nome + ': ' + seq + (ult && ult.sets ? '  [séries: ' + ult.sets + ']' : '');
@@ -4657,7 +4690,9 @@ function _textoProgressaoCargas(maxSessoes, maxPontos, serie) {
     if (linhas.length) blocos.push('Série ' + lab + ':\n' + linhas.join('\n'));
   });
   if (!blocos.length) return '';
-  return 'PROGRESSÃO DE CARGA (ordem cronológica, do mais antigo ao mais recente):\n' + blocos.join('\n');
+  return 'PROGRESSÃO DE CARGA (ordem cronológica, do mais antigo ao mais recente' +
+    (detalhe ? '; cada ponto é uma sessão, com a data; as séries aparecem no primeiro ponto e quando mudam' : '') +
+    '):\n' + blocos.join('\n');
 }
 
 // Core visto como o que ele e: uma dimensao propria, medida por frequencia ao longo do tempo e
@@ -4752,17 +4787,10 @@ function _textoCore(maxSessoes, maxPontos) {
 // cobre um ciclo ou tres: os limites sao em SESSOES, entao a profundidade em tempo depende da
 // frequencia de treino e do tamanho de cada ciclo. O modelo tambem precisa disso para nao
 // afirmar tendencia de longo prazo com base em cinco semanas.
-function _textoCobertura(nHist, nProg, nBike) {
+function _textoCobertura(nHist, nProg, nBike, nPontos) {
   var todos = _historicoCompleto();
   var usadas = todos.slice(0, nProg);
   if (!usadas.length) return '';
-
-  // Ciclos representados NA JANELA lida, não os que existem no app.
-  var ciclos = [];
-  usadas.forEach(function(h) {
-    var nome = h._ciclo || 'ciclo atual';
-    if (ciclos.indexOf(nome) < 0) ciclos.push(nome);
-  });
 
   // Duas janelas, dois periodos. Declarar so o da janela grande fazia parecer que o detalhe
   // exercicio a exercicio tambem alcancava aquele periodo. E como o limite e em SESSOES, o
@@ -4784,7 +4812,36 @@ function _textoCobertura(nHist, nProg, nBike) {
 
   var rides = _bikeHistoricoCompleto().slice(0, nBike);
   var linhas = ['COBERTURA DESTA ANÁLISE:'];
-  linhas.push('  Trajetória de carga: ' + usadas.length + ' sessões' + span);
+  // A progressão lê `nProg` sessões, mas guarda só os `nPontos` registros mais recentes de cada
+  // exercício. Declarar o período das sessões lidas (até a v0.9.2.52: "112 sessões, 244 dias")
+  // prometia à IA uma trajetória que ela não recebia: com 8 pontos, um exercício feito toda
+  // semana só alcança uns 2 meses. O alcance real depende da frequência de cada exercício.
+  var alcance = [];
+  if (nPontos) {
+    var datasPorEx = {};
+    usadas.forEach(function(h) {
+      (h.exercises || []).forEach(function(e) {
+        if (!e.name || _ehCore(e)) return;
+        var k = (h.serieLabel || '?') + '|' + e.name;
+        (datasPorEx[k] = datasPorEx[k] || []).push(h.date);
+      });
+    });
+    Object.keys(datasPorEx).forEach(function(k) {
+      var ds = datasPorEx[k].slice(0, nPontos);           // usadas: mais recente primeiro
+      var d = new Date(ds[ds.length - 1]);
+      if (!isNaN(d.getTime())) alcance.push(Math.round((Date.now() - d.getTime()) / 86400000));
+    });
+    alcance.sort(function(a, b) { return a - b; });
+  }
+  if (alcance.length) {
+    var med = alcance[Math.floor(alcance.length / 2)];
+    linhas.push('  Trajetória de carga: até ' + nPontos + ' registros por exercício — alcança ' +
+                (alcance[0] === alcance[alcance.length - 1] ? alcance[0] + ' dias'
+                  : 'de ' + alcance[0] + ' a ' + alcance[alcance.length - 1] + ' dias (mediana ' + med + ')') +
+                ' para trás, conforme a frequência de cada exercício');
+  } else {
+    linhas.push('  Trajetória de carga: ' + usadas.length + ' sessões' + span);
+  }
   linhas.push('  Detalhe exercício a exercício: ' + detalhadas.length + ' sessões' + spanDet);
   
   if (rides.length) linhas.push('  Rides lidos: ' + rides.length);
@@ -5018,7 +5075,7 @@ function _contextoTreino() {
   var põe = function(fn) {
     try { var t = fn(); if (t) partes.push(t); } catch (e) {}
   };
-  põe(function() { return _textoCobertura(24, 120, 120); });
+  põe(function() { return _textoCobertura(24, 120, 120, 8); });
   põe(function() { return _textoHistorico(24); });
   põe(function() { return _textoProgressaoCargas(120, 8); });
   põe(function() { return _textoCore(120, 8); });
@@ -5832,7 +5889,7 @@ function renderBikeRolamentosHTML() {
     var manutencoesHTML = (comp.manutencoes || []).slice(0, 10).map(function(m) {
       var d = new Date(m.data).toLocaleDateString('pt-BR');
       var obsHTML = m.obs ? ' <span style="color:var(--muted)">— ' + escHtml(m.obs) + '</span>' : '';
-      return '<div style="padding:6px 0;border-bottom:1px solid var(--border);font-family:DM Mono,monospace;font-size:11px;color:var(--text);display:flex;justify-content:space-between;align-items:center"><span><span style="color:var(--muted)">' + d + '</span> · ' + m.kmIndividual + 'km' + obsHTML + '</span><span onclick="bikeRolamentoManutencaoExcluirConfirm(\'' + tipo + '\',\'' + m.id + '\')" style="color:var(--perdido,#a33);cursor:pointer;padding:2px 6px;flex-shrink:0" title="Excluir">✕</span></div>';
+      return '<div style="padding:6px 0;border-bottom:1px solid var(--border);font-family:DM Mono,monospace;font-size:11px;color:var(--text);display:flex;justify-content:space-between;align-items:center"><span><span style="color:var(--muted)">' + d + '</span> · ' + m.kmIndividual + 'km' + obsHTML + '</span><span onclick="bikeRolamentoManutencaoExcluirConfirm(\'' + tipo + '\',\'' + m.id + '\')" style="color:var(--perdido,#a33);cursor:pointer;flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;min-width:36px;min-height:36px;margin:-8px -8px -8px 0" title="Excluir">✕</span></div>';
     }).join('');
     var anterioresHTML = (comp.anteriores || []).slice().reverse().slice(0, 5).map(function(a) {
       var d = new Date(a.dataRemocao).toLocaleDateString('pt-BR');
@@ -5862,8 +5919,8 @@ function renderBikeRolamentosHTML() {
         '<div style="font-family:Bebas Neue,sans-serif;font-size:28px;color:var(--text);line-height:1.2">' + kmDisplay + '<span style="font-size:13px"> km</span></div>' +
         '</div>' +
         '</div>' +
-        _bikeVidaUtilLinhaHTML('FIXO — expectativa <span onclick="bikeRolamentoExpectativaPrompt(\'' + tipo + '\')" style="color:var(--accent);text-decoration:underline;cursor:pointer">' + comp.kmEsperadoTroca + 'km</span>', fixo) +
-        _bikeVidaUtilLinhaHTML('PRÓXIMA MANUTENÇÃO — a cada <span onclick="bikeRolamentoIntervaloPrompt(\'' + tipo + '\')" style="color:var(--accent);text-decoration:underline;cursor:pointer">' + comp.intervaloManutencaoKm + 'km</span>', proxima) +
+        _bikeVidaUtilLinhaHTML('FIXO — expectativa <span onclick="bikeRolamentoExpectativaPrompt(\'' + tipo + '\')" style="color:var(--accent);text-decoration:underline;cursor:pointer;display:inline-block;padding:10px 4px;margin:-10px -4px">' + comp.kmEsperadoTroca + 'km</span>', fixo) +
+        _bikeVidaUtilLinhaHTML('PRÓXIMA MANUTENÇÃO — a cada <span onclick="bikeRolamentoIntervaloPrompt(\'' + tipo + '\')" style="color:var(--accent);text-decoration:underline;cursor:pointer;display:inline-block;padding:10px 4px;margin:-10px -4px">' + comp.intervaloManutencaoKm + 'km</span>', proxima) +
         '<div onclick="bikeRolamentoInstalacaoPrompt(\'' + tipo + '\')" style="font-family:DM Mono,monospace;font-size:10px;color:var(--muted);margin:10px 0;cursor:pointer;border-bottom:1px dotted var(--border);display:inline-block">' + instaladoTxt + '</div>' +
         '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:' + (manutencoesHTML || anterioresHTML ? '12px' : '0') + '">' +
         '<button onclick="bikeRolamentoManutencaoPrompt(\'' + tipo + '\')" style="font-family:DM Mono,monospace;font-size:10px;letter-spacing:1px;padding:8px 14px;border-radius:8px;border:1px solid var(--border);background:transparent;color:var(--text);cursor:pointer">REGISTRAR MANUTENÇÃO</button>' +
@@ -5881,7 +5938,7 @@ function renderBikeRolamentosHTML() {
   var preloadHTML = (o.headsetPreload.historico || []).slice(1, 11).map(function(p) {
     var d = new Date(p.data).toLocaleDateString('pt-BR');
     var obsHTML = p.obs ? ' <span style="color:var(--muted)">— ' + escHtml(p.obs) + '</span>' : '';
-    return '<div style="padding:6px 0;border-bottom:1px solid var(--border);font-family:DM Mono,monospace;font-size:11px;color:var(--text);display:flex;justify-content:space-between;align-items:center"><span><span style="color:var(--muted)">' + d + '</span> · ' + p.torqueNm + 'Nm' + obsHTML + '</span><span onclick="bikeHeadsetPreloadExcluirConfirm(\'' + p.id + '\')" style="color:var(--perdido,#a33);cursor:pointer;padding:2px 6px;flex-shrink:0" title="Excluir">✕</span></div>';
+    return '<div style="padding:6px 0;border-bottom:1px solid var(--border);font-family:DM Mono,monospace;font-size:11px;color:var(--text);display:flex;justify-content:space-between;align-items:center"><span><span style="color:var(--muted)">' + d + '</span> · ' + p.torqueNm + 'Nm' + obsHTML + '</span><span onclick="bikeHeadsetPreloadExcluirConfirm(\'' + p.id + '\')" style="color:var(--perdido,#a33);cursor:pointer;flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;min-width:36px;min-height:36px;margin:-8px -8px -8px 0" title="Excluir">✕</span></div>';
   }).join('');
   var ultimoPreload = o.headsetPreload.historico[0]; // unshift — mais recente primeiro
   var preloadAtualHTML = ultimoPreload ?
@@ -5891,7 +5948,7 @@ function renderBikeRolamentosHTML() {
     '<div style="font-family:Bebas Neue,sans-serif;font-size:28px;color:var(--text);line-height:1.2">' + ultimoPreload.torqueNm + '<span style="font-size:13px"> Nm</span></div>' +
     '<div style="font-family:DM Mono,monospace;font-size:10px;color:var(--muted)">em ' + new Date(ultimoPreload.data).toLocaleDateString('pt-BR') + (ultimoPreload.obs ? ' — ' + escHtml(ultimoPreload.obs) : '') + '</div>' +
     '</div>' +
-    '<span onclick="bikeHeadsetPreloadExcluirConfirm(\'' + ultimoPreload.id + '\')" style="color:var(--perdido,#a33);cursor:pointer;padding:2px 6px;flex-shrink:0" title="Excluir">✕</span>' +
+    '<span onclick="bikeHeadsetPreloadExcluirConfirm(\'' + ultimoPreload.id + '\')" style="color:var(--perdido,#a33);cursor:pointer;flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;min-width:36px;min-height:36px;margin:-8px -8px -8px 0" title="Excluir">✕</span>' +
     '</div>' :
     '<p style="font-family:DM Sans,sans-serif;font-size:12px;color:var(--muted);margin:0 0 10px">Nenhum registro ainda.</p>';
 
@@ -5917,7 +5974,7 @@ function renderBikeRolamentosHTML() {
   var selimHist = (o.selim.historico || []).slice(1, 11).map(function(s) {
     var d = new Date(s.data).toLocaleDateString('pt-BR');
     var obsHTML = s.obs ? ' <span style="color:var(--muted)">— ' + escHtml(s.obs) + '</span>' : '';
-    return '<div style="padding:6px 0;border-bottom:1px solid var(--border);font-family:DM Mono,monospace;font-size:11px;color:var(--text);display:flex;justify-content:space-between;align-items:center"><span><span style="color:var(--muted)">' + d + '</span> · ' + escHtml(s.marcacao) + obsHTML + '</span><span onclick="bikeSelimExcluirConfirm(\'' + s.id + '\')" style="color:var(--perdido,#a33);cursor:pointer;padding:2px 6px;flex-shrink:0" title="Excluir">✕</span></div>';
+    return '<div style="padding:6px 0;border-bottom:1px solid var(--border);font-family:DM Mono,monospace;font-size:11px;color:var(--text);display:flex;justify-content:space-between;align-items:center"><span><span style="color:var(--muted)">' + d + '</span> · ' + escHtml(s.marcacao) + obsHTML + '</span><span onclick="bikeSelimExcluirConfirm(\'' + s.id + '\')" style="color:var(--perdido,#a33);cursor:pointer;flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;min-width:36px;min-height:36px;margin:-8px -8px -8px 0" title="Excluir">✕</span></div>';
   }).join('');
   var selimAtual = o.selim.historico[0]; // unshift — mais recente primeiro
   var selimAtualHTML = selimAtual ?
@@ -5927,7 +5984,7 @@ function renderBikeRolamentosHTML() {
     '<div style="font-family:Bebas Neue,sans-serif;font-size:28px;color:var(--text);line-height:1.2">' + escHtml(selimAtual.marcacao) + '</div>' +
     '<div style="font-family:DM Mono,monospace;font-size:10px;color:var(--muted)">desde ' + new Date(selimAtual.data).toLocaleDateString('pt-BR') + (selimAtual.obs ? ' — ' + escHtml(selimAtual.obs) : '') + '</div>' +
     '</div>' +
-    '<span onclick="bikeSelimExcluirConfirm(\'' + selimAtual.id + '\')" style="color:var(--perdido,#a33);cursor:pointer;padding:2px 6px;flex-shrink:0" title="Excluir">✕</span>' +
+    '<span onclick="bikeSelimExcluirConfirm(\'' + selimAtual.id + '\')" style="color:var(--perdido,#a33);cursor:pointer;flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;min-width:36px;min-height:36px;margin:-8px -8px -8px 0" title="Excluir">✕</span>' +
     '</div>' :
     '<p style="font-family:DM Sans,sans-serif;font-size:12px;color:var(--muted);margin:0 0 10px">Nenhuma marcação registrada ainda.</p>';
 
@@ -6689,7 +6746,7 @@ function renderBikeFreiosHTML() {
       var medicoesDiscoHTML = (disco.medicoes || []).slice().reverse().slice(0, 10).map(function(m) {
         var d = new Date(m.data).toLocaleDateString('pt-BR');
         var obsHTML = m.obs ? ' <span style="color:var(--muted)">— ' + escHtml(m.obs) + '</span>' : '';
-        return '<div style="padding:6px 0;border-bottom:1px solid var(--border);font-family:DM Mono,monospace;font-size:11px;color:var(--text);display:flex;justify-content:space-between;align-items:center"><span><span style="color:var(--muted)">' + d + '</span> · ' + m.espessuraMm + 'mm · ' + m.kmIndividual + 'km' + obsHTML + '</span><span onclick="bikeRodaDiscoMedicaoExcluirConfirm(\'' + posRoda + '\',\'' + m.id + '\')" style="color:var(--perdido,#a33);cursor:pointer;padding:2px 6px;flex-shrink:0" title="Excluir">✕</span></div>';
+        return '<div style="padding:6px 0;border-bottom:1px solid var(--border);font-family:DM Mono,monospace;font-size:11px;color:var(--text);display:flex;justify-content:space-between;align-items:center"><span><span style="color:var(--muted)">' + d + '</span> · ' + m.espessuraMm + 'mm · ' + m.kmIndividual + 'km' + obsHTML + '</span><span onclick="bikeRodaDiscoMedicaoExcluirConfirm(\'' + posRoda + '\',\'' + m.id + '\')" style="color:var(--perdido,#a33);cursor:pointer;flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;min-width:36px;min-height:36px;margin:-8px -8px -8px 0" title="Excluir">✕</span></div>';
       }).join('');
       var discoAnterioresHTML = (disco.anteriores || []).slice().reverse().slice(0, 5).map(function(a) {
         var d = new Date(a.dataRemocao).toLocaleDateString('pt-BR');
@@ -6750,7 +6807,7 @@ function renderBikeFreiosHTML() {
       var medicoesHTML = comp.medicoes.slice().reverse().slice(0, 10).map(function(m) {
         var d = new Date(m.data).toLocaleDateString('pt-BR');
         var obsHTML = m.obs ? ' <span style="color:var(--muted)">— ' + escHtml(m.obs) + '</span>' : '';
-        return '<div style="padding:6px 0;border-bottom:1px solid var(--border);font-family:DM Mono,monospace;font-size:11px;color:var(--text);display:flex;justify-content:space-between;align-items:center"><span><span style="color:var(--muted)">' + d + '</span> · ' + m.espessuraMm + 'mm · ' + m.kmIndividual + 'km' + obsHTML + '</span><span onclick="bikeFreioMedicaoExcluirConfirm(\'' + pos + '\',\'' + tipo + '\',\'' + m.id + '\')" style="color:var(--perdido,#a33);cursor:pointer;padding:2px 6px;flex-shrink:0" title="Excluir">✕</span></div>';
+        return '<div style="padding:6px 0;border-bottom:1px solid var(--border);font-family:DM Mono,monospace;font-size:11px;color:var(--text);display:flex;justify-content:space-between;align-items:center"><span><span style="color:var(--muted)">' + d + '</span> · ' + m.espessuraMm + 'mm · ' + m.kmIndividual + 'km' + obsHTML + '</span><span onclick="bikeFreioMedicaoExcluirConfirm(\'' + pos + '\',\'' + tipo + '\',\'' + m.id + '\')" style="color:var(--perdido,#a33);cursor:pointer;flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;min-width:36px;min-height:36px;margin:-8px -8px -8px 0" title="Excluir">✕</span></div>';
       }).join('');
 
       var anterioresHTML = (comp.anteriores || []).slice().reverse().slice(0, 5).map(function(a) {
@@ -6828,7 +6885,7 @@ function renderBikeDotHTML() {
   var trocasHTML = (dot.trocas || []).slice(0, 10).map(function(t) {
     var d = new Date(t.data).toLocaleDateString('pt-BR');
     var obsHTML = t.obs ? ' <span style="color:var(--muted)">— ' + escHtml(t.obs) + '</span>' : '';
-    return '<div style="padding:6px 0;border-bottom:1px solid var(--border);font-family:DM Mono,monospace;font-size:11px;color:var(--text);display:flex;justify-content:space-between;align-items:center"><span><span style="color:var(--muted)">' + d + '</span>' + obsHTML + '</span><span onclick="bikeDotTrocaExcluirConfirm(\'' + t.id + '\')" style="color:var(--perdido,#a33);cursor:pointer;padding:2px 6px;flex-shrink:0" title="Excluir">✕</span></div>';
+    return '<div style="padding:6px 0;border-bottom:1px solid var(--border);font-family:DM Mono,monospace;font-size:11px;color:var(--text);display:flex;justify-content:space-between;align-items:center"><span><span style="color:var(--muted)">' + d + '</span>' + obsHTML + '</span><span onclick="bikeDotTrocaExcluirConfirm(\'' + t.id + '\')" style="color:var(--perdido,#a33);cursor:pointer;flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;min-width:36px;min-height:36px;margin:-8px -8px -8px 0" title="Excluir">✕</span></div>';
   }).join('');
 
   return '<div style="background:var(--surface2);border:1px solid var(--border);border-radius:12px;padding:16px;margin-bottom:10px">' +
@@ -8114,13 +8171,13 @@ function renderBikeCorrentesHTML() {
     var d = new Date(l.data).toLocaleDateString('pt-BR');
     var tipoHTML = l.tipoImersao ? ' <span style="color:var(--muted)">(' + (l.tipoImersao === 'sujo' ? 'suja' : 'limpa') + ')</span>' : '';
     var obsHTML = l.obs ? ' <span style="color:var(--accent)">— ' + escHtml(l.obs) + '</span>' : '';
-    return '<div style="padding:6px 0;border-bottom:1px solid var(--border);font-family:DM Mono,monospace;font-size:11px;color:var(--text);display:flex;justify-content:space-between;align-items:center"><span><span style="color:var(--muted)">' + d + '</span> · Imersão — ' + l.kmIndividual + 'km' + tipoHTML + obsHTML + '</span><span onclick="bikeCorrenteRegExcluirConfirm(\'imersoes\',\'' + l.id + '\')" style="color:var(--perdido,#a33);cursor:pointer;padding:2px 6px;flex-shrink:0" title="Excluir">✕</span></div>';
+    return '<div style="padding:6px 0;border-bottom:1px solid var(--border);font-family:DM Mono,monospace;font-size:11px;color:var(--text);display:flex;justify-content:space-between;align-items:center"><span><span style="color:var(--muted)">' + d + '</span> · Imersão — ' + l.kmIndividual + 'km' + tipoHTML + obsHTML + '</span><span onclick="bikeCorrenteRegExcluirConfirm(\'imersoes\',\'' + l.id + '\')" style="color:var(--perdido,#a33);cursor:pointer;flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;min-width:36px;min-height:36px;margin:-8px -8px -8px 0" title="Excluir">✕</span></div>';
   }).join('');
 
   var dripWaxHTML = (sel.dripWaxTopoffs || []).slice().reverse().slice(0, 10).map(function(t) {
     var d = new Date(t.data).toLocaleDateString('pt-BR');
     var obsHTML = t.obs ? ' <span style="color:var(--muted)">— ' + escHtml(t.obs) + '</span>' : '';
-    return '<div style="padding:6px 0;border-bottom:1px solid var(--border);font-family:DM Mono,monospace;font-size:11px;color:var(--text);display:flex;justify-content:space-between;align-items:center"><span><span style="color:var(--muted)">' + d + '</span> · Drip-wax Top-off — ' + t.kmIndividual + 'km (+' + t.extensaoKm + 'km)' + obsHTML + '</span><span onclick="bikeCorrenteRegExcluirConfirm(\'dripWaxTopoffs\',\'' + t.id + '\')" style="color:var(--perdido,#a33);cursor:pointer;padding:2px 6px;flex-shrink:0" title="Excluir">✕</span></div>';
+    return '<div style="padding:6px 0;border-bottom:1px solid var(--border);font-family:DM Mono,monospace;font-size:11px;color:var(--text);display:flex;justify-content:space-between;align-items:center"><span><span style="color:var(--muted)">' + d + '</span> · Drip-wax Top-off — ' + t.kmIndividual + 'km (+' + t.extensaoKm + 'km)' + obsHTML + '</span><span onclick="bikeCorrenteRegExcluirConfirm(\'dripWaxTopoffs\',\'' + t.id + '\')" style="color:var(--perdido,#a33);cursor:pointer;flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;min-width:36px;min-height:36px;margin:-8px -8px -8px 0" title="Excluir">✕</span></div>';
   }).join('');
 
   var medicoesAnotadas = _bikeCorrenteMedicoesAnotadas(sel).slice().reverse().slice(0, 10);
@@ -8129,7 +8186,7 @@ function renderBikeCorrentesHTML() {
     var obsHTML = m.obs ? ' <span style="color:var(--muted)">— ' + escHtml(m.obs) + '</span>' : '';
     var transicaoHTML = m.isTransicao ?
       ' <span style="color:var(--accent)">⚡ transição (' + m.janela.kmInicio + '–' + m.janela.kmFim + 'km)</span>' : '';
-    return '<div style="padding:6px 0;border-bottom:1px solid var(--border);font-family:DM Mono,monospace;font-size:11px;color:var(--text);display:flex;justify-content:space-between;align-items:center"><span><span style="color:var(--muted)">' + d + '</span> · Folga ' + _folgaLabel(m.degrau, m.ferramentaId) + ' — ' + m.kmIndividual + 'km' + transicaoHTML + obsHTML + '</span><span onclick="bikeCorrenteRegExcluirConfirm(\'medicoes\',\'' + m.id + '\')" style="color:var(--perdido,#a33);cursor:pointer;padding:2px 6px;flex-shrink:0" title="Excluir">✕</span></div>';
+    return '<div style="padding:6px 0;border-bottom:1px solid var(--border);font-family:DM Mono,monospace;font-size:11px;color:var(--text);display:flex;justify-content:space-between;align-items:center"><span><span style="color:var(--muted)">' + d + '</span> · Folga ' + _folgaLabel(m.degrau, m.ferramentaId) + ' — ' + m.kmIndividual + 'km' + transicaoHTML + obsHTML + '</span><span onclick="bikeCorrenteRegExcluirConfirm(\'medicoes\',\'' + m.id + '\')" style="color:var(--perdido,#a33);cursor:pointer;flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;min-width:36px;min-height:36px;margin:-8px -8px -8px 0" title="Excluir">✕</span></div>';
   }).join('');
 
   var fixo = _bikeCorrenteFixo(sel);
@@ -8209,7 +8266,7 @@ function renderBikeCeraHTML() {
     var d = new Date(p.data).toLocaleDateString('pt-BR');
     var ceraHTML = cera.pesoPanelaVazia !== null ? ' <span style="color:var(--muted)">(cera: ' + (Math.round((p.pesoTotal - cera.pesoPanelaVazia) * 10) / 10) + 'g)</span>' : '';
     var obsHTML = p.obs ? ' <span style="color:var(--muted)">— ' + escHtml(p.obs) + '</span>' : '';
-    return '<div style="padding:6px 0;border-bottom:1px solid var(--border);font-family:DM Mono,monospace;font-size:11px;color:var(--text);display:flex;justify-content:space-between;align-items:center"><span><span style="color:var(--muted)">' + d + '</span> · ' + p.pesoTotal + 'g (panela+cera)' + ceraHTML + obsHTML + '</span><span onclick="bikeCeraPesagemExcluirConfirm(\'' + p.id + '\')" style="color:var(--perdido,#a33);cursor:pointer;padding:2px 6px;flex-shrink:0" title="Excluir">✕</span></div>';
+    return '<div style="padding:6px 0;border-bottom:1px solid var(--border);font-family:DM Mono,monospace;font-size:11px;color:var(--text);display:flex;justify-content:space-between;align-items:center"><span><span style="color:var(--muted)">' + d + '</span> · ' + p.pesoTotal + 'g (panela+cera)' + ceraHTML + obsHTML + '</span><span onclick="bikeCeraPesagemExcluirConfirm(\'' + p.id + '\')" style="color:var(--perdido,#a33);cursor:pointer;flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;min-width:36px;min-height:36px;margin:-8px -8px -8px 0" title="Excluir">✕</span></div>';
   }).join('');
 
   var topUpsPoteHTML = cera.topUpsPote.slice().reverse().slice(0, 10).map(function(t) {
@@ -10015,7 +10072,7 @@ function renderBikeRodasHTML() {
       var aplicacoesHTML = aplicacoes.slice(0, 10).map(function(a) {
         var d = new Date(a.data).toLocaleDateString('pt-BR');
         var obsHTML = a.obs ? ' <span style="color:var(--muted)">— ' + escHtml(a.obs) + '</span>' : '';
-        return '<div style="padding:6px 0;border-bottom:1px solid var(--border);font-family:DM Mono,monospace;font-size:11px;color:var(--text);display:flex;justify-content:space-between;align-items:center"><span><span style="color:var(--muted)">' + d + '</span> · ' + a.kmTotal + 'km · ' + a.quantidadeMl + 'ml' + obsHTML + '</span><span onclick="bikeRodaSelanteExcluirConfirm(\'' + pos + '\',\'' + a.id + '\')" style="color:var(--perdido,#a33);cursor:pointer;padding:2px 6px;flex-shrink:0" title="Excluir">✕</span></div>';
+        return '<div style="padding:6px 0;border-bottom:1px solid var(--border);font-family:DM Mono,monospace;font-size:11px;color:var(--text);display:flex;justify-content:space-between;align-items:center"><span><span style="color:var(--muted)">' + d + '</span> · ' + a.kmTotal + 'km · ' + a.quantidadeMl + 'ml' + obsHTML + '</span><span onclick="bikeRodaSelanteExcluirConfirm(\'' + pos + '\',\'' + a.id + '\')" style="color:var(--perdido,#a33);cursor:pointer;flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;min-width:36px;min-height:36px;margin:-8px -8px -8px 0" title="Excluir">✕</span></div>';
       }).join('');
       var selanteHTML =
         '<div style="border-top:1px solid var(--border);margin-top:12px;padding-top:12px">' +
@@ -10076,7 +10133,7 @@ function renderBikeCubosRaiosHTML() {
     var manutencoesHTML = (cubo.manutencoes || []).slice(0, 10).map(function(m) {
       var d = new Date(m.data).toLocaleDateString('pt-BR');
       var obsHTML = m.obs ? ' <span style="color:var(--muted)">— ' + escHtml(m.obs) + '</span>' : '';
-      return '<div style="padding:6px 0;border-bottom:1px solid var(--border);font-family:DM Mono,monospace;font-size:11px;color:var(--text);display:flex;justify-content:space-between;align-items:center"><span><span style="color:var(--muted)">' + d + '</span> · ' + m.kmTotal + 'km' + obsHTML + '</span><span onclick="bikeRodaCuboManutExcluirConfirm(\'' + pos + '\',\'' + m.id + '\')" style="color:var(--perdido,#a33);cursor:pointer;padding:2px 6px;flex-shrink:0" title="Excluir">✕</span></div>';
+      return '<div style="padding:6px 0;border-bottom:1px solid var(--border);font-family:DM Mono,monospace;font-size:11px;color:var(--text);display:flex;justify-content:space-between;align-items:center"><span><span style="color:var(--muted)">' + d + '</span> · ' + m.kmTotal + 'km' + obsHTML + '</span><span onclick="bikeRodaCuboManutExcluirConfirm(\'' + pos + '\',\'' + m.id + '\')" style="color:var(--perdido,#a33);cursor:pointer;flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;min-width:36px;min-height:36px;margin:-8px -8px -8px 0" title="Excluir">✕</span></div>';
     }).join('');
     var cuboCorpoHTML;
     if (cubo.dataInstalacao === null) {
@@ -10114,7 +10171,7 @@ function renderBikeCubosRaiosHTML() {
       var manutFreehubHTML = (freehub.manutencoes || []).slice(0, 10).map(function(m) {
         var d = new Date(m.data).toLocaleDateString('pt-BR');
         var obsHTML = m.obs ? ' <span style="color:var(--muted)">— ' + escHtml(m.obs) + '</span>' : '';
-        return '<div style="padding:6px 0;border-bottom:1px solid var(--border);font-family:DM Mono,monospace;font-size:11px;color:var(--text);display:flex;justify-content:space-between;align-items:center"><span><span style="color:var(--muted)">' + d + '</span> · ' + m.kmTotal + 'km' + obsHTML + '</span><span onclick="bikeFreehubManutExcluirConfirm(\'' + m.id + '\')" style="color:var(--perdido,#a33);cursor:pointer;padding:2px 6px;flex-shrink:0" title="Excluir">✕</span></div>';
+        return '<div style="padding:6px 0;border-bottom:1px solid var(--border);font-family:DM Mono,monospace;font-size:11px;color:var(--text);display:flex;justify-content:space-between;align-items:center"><span><span style="color:var(--muted)">' + d + '</span> · ' + m.kmTotal + 'km' + obsHTML + '</span><span onclick="bikeFreehubManutExcluirConfirm(\'' + m.id + '\')" style="color:var(--perdido,#a33);cursor:pointer;flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;min-width:36px;min-height:36px;margin:-8px -8px -8px 0" title="Excluir">✕</span></div>';
       }).join('');
       var freehubCorpoHTML;
       if (cubo.dataInstalacao === null) {
@@ -10137,7 +10194,7 @@ function renderBikeCubosRaiosHTML() {
     var verifRaiosHTML = (raios.verificacoes || []).slice(0, 10).map(function(v) {
       var d = new Date(v.data).toLocaleDateString('pt-BR');
       var obsHTML = v.obs ? ' <span style="color:var(--muted)">— ' + escHtml(v.obs) + '</span>' : '';
-      return '<div style="padding:6px 0;border-bottom:1px solid var(--border);font-family:DM Mono,monospace;font-size:11px;color:var(--text);display:flex;justify-content:space-between;align-items:center"><span><span style="color:var(--muted)">' + d + '</span> · ' + v.kmTotal + 'km' + obsHTML + '</span><span onclick="bikeRaiosVerifExcluirConfirm(\'' + pos + '\',\'' + v.id + '\')" style="color:var(--perdido,#a33);cursor:pointer;padding:2px 6px;flex-shrink:0" title="Excluir">✕</span></div>';
+      return '<div style="padding:6px 0;border-bottom:1px solid var(--border);font-family:DM Mono,monospace;font-size:11px;color:var(--text);display:flex;justify-content:space-between;align-items:center"><span><span style="color:var(--muted)">' + d + '</span> · ' + v.kmTotal + 'km' + obsHTML + '</span><span onclick="bikeRaiosVerifExcluirConfirm(\'' + pos + '\',\'' + v.id + '\')" style="color:var(--perdido,#a33);cursor:pointer;flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;min-width:36px;min-height:36px;margin:-8px -8px -8px 0" title="Excluir">✕</span></div>';
     }).join('');
     var proximaRaios = _bikeRodaRaiosProximaVerificacao(pos);
     var raiosBlocoHTML =
