@@ -1018,7 +1018,7 @@ if (window.supabase) window._supabaseCreateClient = window.supabase.createClient
   <div class="header-brand">
     <div class="logo">TREINO</div>
     <div class="header-meta">
-      <span class="header-version">v0.9.2.62</span>
+      <span class="header-version">v0.9.2.63</span>
       <span id="dbStamp" title="Última atualização dos dados">⟳ —</span>
     </div>
   </div>
@@ -13563,6 +13563,7 @@ async function supabaseSave(_retentativa) {
       // recuperar sempre do mesmo falso negativo.
       var carimboBanco = (result.data && result.data[0] && result.data[0].updated_at) || carimbo;
       _setSyncBase(carimboBanco);
+      _gravarBaseSync(carimboBanco, stateObj);
       _mesclasSeguidas = 0;
       _logSync('enviado');
     }
@@ -13635,6 +13636,8 @@ async function supabaseLoad() {
       // Ancora DEPOIS do Object.assign: loadState() e o default (sem a chave) e o assign
       // zeraria qualquer valor anterior. Acabei de ver a nuvem exatamente nesta versao.
       if (data[0].updated_at) state._syncBase = data[0].updated_at;
+      _gravarBaseSync(data[0].updated_at, parsed);
+      _normalizarTudo();   // dado de aparelho com versão antiga chega sem normalizar (v0.9.2.63)
       // Blob antigo pode nao trazer _updatedAt dentro do state. Sem isto o local ficaria
       // undefined enquanto a ancora aponta para o carimbo da linha — os dois lados contando
       // historias diferentes, e a leitura seguinte baixaria tudo de novo.
@@ -13658,6 +13661,7 @@ async function supabaseLoad() {
     if (localUpdatedAt > cloudUpdatedAt) { supabaseSave(); return; }
     // Carimbos iguais: local e nuvem representam o mesmo dado. Este e o ancestral comum.
     _setSyncBase(data[0].updated_at);
+    _gravarBaseSync(data[0].updated_at, data[0].state);
   } catch(e) {
     console.warn('Supabase load exception:', e);
     _supabaseLoadComplete = true;
@@ -13815,6 +13819,34 @@ function _tabelaComparacao(local, nuvem) {
     '</tr>' + linhas + '</table>';
 }
 
+// v0.9.2.63: a escolha passa a mostrar O QUE difere, item por item (antes eram só datas e
+// contagens, e não havia como saber qual lado estava certo).
+function _valorCurto(v) {
+  if (v === undefined || v === null || v === '') return '(vazio)';
+  if (_ehObj(v)) {
+    if (v.name) return v.name + (v.weight ? ' · ' + v.weight : '');
+    v = Object.keys(v).map(function(k) { return k + ': ' + (typeof v[k] === 'object' ? '…' : v[k]); }).join(', ');
+  } else if (Array.isArray(v)) v = v.map(function(x) { return _ehObj(x) ? (x.name || x.label || x.id) : x; }).join(', ');
+  v = String(v);
+  return v.length > 90 ? v.slice(0, 90) + '…' : v;
+}
+function _detalhesConflitoHTML(nuvemState) {
+  if (!nuvemState) return '';
+  var det = [];
+  try { det = _mesclarEstados(state, nuvemState, _lerBaseSync()).detalhes || []; } catch (e) { return ''; }
+  if (!det.length) return '';
+  return '<div style="background:var(--surface2);border-radius:8px;padding:10px 14px;font-size:12px;line-height:1.45">' +
+    '<div style="color:var(--muted);font-family:DM Mono,monospace;font-size:10px;margin-bottom:6px">MUDOU NOS DOIS LADOS</div>' +
+    det.slice(0, 20).map(function(d) {
+      return '<div style="margin-bottom:8px"><div style="color:var(--text)">' + escHtml(d.rotulo) + '</div>' +
+        '<div style="color:var(--accent)">\ud83d\udcf1 ' + escHtml(_valorCurto(d.a)) + '</div>' +
+        '<div style="color:var(--accent3)">\u2601 ' + escHtml(_valorCurto(d.b)) + '</div></div>';
+    }).join('') +
+    (det.length > 20 ? '<div style="color:var(--muted)">+ ' + (det.length - 20) + ' itens</div>' : '') +
+    '<div style="color:var(--muted);margin-top:4px">O resto já foi unido: o que só um lado mudou entra sem perguntar.</div>' +
+  '</div>';
+}
+
 function _syncPainelConflito() {
   var c = _conflitoNuvem;
   var nuvemState = (_syncNuvem && _syncNuvem.state) || null;
@@ -13828,10 +13860,13 @@ function _syncPainelConflito() {
       '</div>' +
       '<div style="font-size:12px;color:var(--text);line-height:1.5;padding:2px">' +
         'Treinos e pedais dos DOIS lados s\u00e3o mantidos em qualquer escolha. ' +
-        (_pendenciasConflito(nuvemState)
+        (_lerBaseSync() && _pendenciasConflito(nuvemState)
+          ? 'A escolha decide s\u00f3 os itens que mudaram nos dois lados, listados abaixo.'
+          : _pendenciasConflito(nuvemState)
           ? 'A escolha decide s\u00f3: <b>' + escHtml(_pendenciasConflito(nuvemState)) + '</b>.'
           : 'A escolha decide s\u00f3 os demais campos alterados nos dois lados.') +
       '</div>' +
+      _detalhesConflitoHTML(nuvemState) +
       _syncLinha('\ud83d\udcf1 Este aparelho', formatTS(state._updatedAt), 'var(--accent)') +
       _syncLinha('\u2601 Nuvem', formatTS(c.cloudUpdatedAt), 'var(--accent3)') +
       _syncLinha('Base comum', formatTS(c.base), 'var(--muted)', 11) +
@@ -13865,6 +13900,7 @@ async function _resolverConflito(lado) {
   var nuvemState = (_syncNuvem && _syncNuvem.state) || null;
   if (typeof nuvemState === 'string') { try { nuvemState = JSON.parse(nuvemState); } catch(e) { nuvemState = null; } }
   if (lado === 'nuvem' && !nuvemState) { toast('Conte\u00fado da nuvem indispon\u00edvel'); return; }
+  var baseSync = _lerBaseSync();   // lida antes de a âncora mudar
 
   // O perdedor vai para o disco ANTES de qualquer mutacao. Se o download falhar, nada foi
   // aplicado ainda e voce pode tentar de novo.
@@ -13881,7 +13917,7 @@ async function _resolverConflito(lado) {
   var nuvemISO = (_syncNuvem && _syncNuvem.updated_at) || c.cloudUpdatedAt;
   if (lado === 'local') {
     if (nuvemState) {
-      var rL = _mesclarEstados(state, nuvemState);
+      var rL = _mesclarEstados(state, nuvemState, baseSync);
       var uiL = capturarUIFields();
       state = Object.assign(loadState(), rL.estado);
       restaurarUIFields(uiL);
@@ -13890,6 +13926,7 @@ async function _resolverConflito(lado) {
     // a escrita passar. E a sobreposicao deliberada — a unica coisa que os botoes manuais fazem
     // e que a reconciliacao automatica nunca faz.
     state._syncBase = nuvemISO;
+    if (nuvemState) _gravarBaseSync(nuvemISO, nuvemState);
     state._updatedAt = new Date().toISOString();
     _limparConflito();
     _logSync('conflito resolvido', 'mantido este aparelho');
@@ -13900,10 +13937,11 @@ async function _resolverConflito(lado) {
     toast('Mantido este aparelho \u2014 enviando\u2026');
   } else {
     var uiLocal = capturarUIFields();
-    var rN = _mesclarEstados(nuvemState, state);   // nuvem decide o restante; registros unidos
+    var rN = _mesclarEstados(nuvemState, state, baseSync);   // nuvem decide o que os dois mudaram; registros unidos
     state = Object.assign(loadState(), rN.estado);
     restaurarUIFields(uiLocal);
     state._syncBase = nuvemISO;
+    _gravarBaseSync(nuvemISO, nuvemState);
     _limparConflito();
     _logSync('conflito resolvido', 'mantida a nuvem' + (rN.novos.history || rN.novos.bikeHistory
       ? ' + ' + rN.novos.history + ' treino(s) e ' + rN.novos.bikeHistory + ' pedal(is) deste aparelho' : ''));
@@ -14129,6 +14167,8 @@ function _syncAplicarBaixar() {
   restaurarUIFields(uiLocal);
   // Ancora DEPOIS do assign: loadState() e o default (sem a chave) e o assign zeraria o valor.
   if (_syncNuvem.updated_at) state._syncBase = _syncNuvem.updated_at;
+  _gravarBaseSync(_syncNuvem.updated_at, parsed);
+  _normalizarTudo();
   saveState(true); // fromCloud - nao reenviar
   _lastCloudSig = _lastDataSig = _assinatura(buildCloudPayload());
   _logSync('descida manual');
@@ -14157,6 +14197,7 @@ async function _syncAplicarSubir() {
     }, 15000);
     if (up.error) throw up.error;
     state._syncBase = state._updatedAt;   // a nuvem esta nesta versao
+    _gravarBaseSync(state._updatedAt, payload);
     _lastCloudSig = _lastDataSig = sigManual;
     _logSync('subida manual');
     saveState(true);
@@ -14610,13 +14651,113 @@ function _mesclarOdometro(base, outro) {
 
 var _ROTULO_CAMPO = { perfil: 'Perfil', ciclos: 'Ciclos' };
 
+// ─────────────── NORMALIZAÇÃO E BASE DA SINCRONIZAÇÃO (v0.9.2.63) ───────────────
+// Normalização do dado (modelo contínuo + catálogo). Roda no boot e depois de todo dado que chega
+// da nuvem, sempre sem carimbar: é igual em todo aparelho.
+function _normalizarTudo() {
+  var a = _normalizarModeloContinuo();
+  var b = _normalizarExerciciosCatalogo();
+  return !!(a || b);
+}
+// Normaliza um objeto de estado qualquer (base, lado da nuvem) com as mesmas funções, que
+// trabalham sobre o `state` global.
+function _normalizarObjeto(o) {
+  if (!o) return o;
+  var salvo = state;
+  try { state = o; _normalizarTudo(); } catch (e) { console.warn('normalizar objeto:', e); } finally { state = salvo; }
+  return o;
+}
+// A BASE é a cópia do que a nuvem tinha em state._syncBase, o último ponto em que este aparelho
+// e a nuvem concordaram. Com ela a mescla sabe QUEM mudou cada item: se só um lado mexeu, a
+// mudança entra sem perguntar. Antes, sem base, qualquer diferença na Biblioteca ou no Perfil
+// virava pergunta "este aparelho ou a nuvem?", e a resposta valia para o bloco inteiro.
+var SYNC_BASE_KEY = 'treino_sync_base_v1';
+function _gravarBaseSync(iso, conteudo) {
+  if (!iso || !conteudo) return;
+  try {
+    var atual = JSON.parse(localStorage.getItem(SYNC_BASE_KEY) || 'null');
+    if (atual && new Date(atual.iso).getTime() === new Date(iso).getTime()) return;
+    var c = typeof conteudo === 'string' ? JSON.parse(conteudo) : JSON.parse(JSON.stringify(conteudo));
+    stripUIFields(c); delete c._updatedAt;
+    localStorage.setItem(SYNC_BASE_KEY, JSON.stringify({ iso: iso, estado: c }));
+  } catch (e) { console.warn('base da sincronização não gravada:', e && e.message); }
+}
+// Só vale se for a base da âncora ATUAL; senão a mescla volta ao comportamento antigo (pergunta).
+function _lerBaseSync() {
+  try {
+    var b = JSON.parse(localStorage.getItem(SYNC_BASE_KEY) || 'null');
+    if (!b || !b.estado || !state._syncBase) return null;
+    if (new Date(b.iso).getTime() !== new Date(state._syncBase).getTime()) return null;
+    return _normalizarObjeto(b.estado);
+  } catch (e) { return null; }
+}
+
+function _ehObj(v) { return v !== null && typeof v === 'object' && !Array.isArray(v); }
+function _chaveLista(l) {
+  if (!Array.isArray(l) || !l.length) return null;
+  if (l.every(function(x) { return _ehObj(x) && x.id != null; })) return 'id';
+  if (l.every(function(x) { return _ehObj(x) && x.label != null; })) return 'label';
+  return null;
+}
+// Mescla de três vias: `a` vence só o que os DOIS lados mudaram de forma diferente (anotado em
+// `conf`); o que um lado só mudou entra, inclusive remoções. Desce em objetos e em listas de itens
+// com id (exercícios) ou label (séries) até o campo que de fato divergiu.
+function _m3(a, b, o, caminho, conf) {
+  var sa = _assinatura(a), sb = _assinatura(b);
+  if (sa === sb) return a;
+  var so = _assinatura(o);
+  if (so === sa) return b === undefined ? undefined : JSON.parse(JSON.stringify(b));
+  if (so === sb) return a;
+  if (_ehObj(a) && _ehObj(b)) {
+    var r = {}, oo = _ehObj(o) ? o : {};
+    Object.keys(a).concat(Object.keys(b).filter(function(k) { return !(k in a); })).forEach(function(k) {
+      var v = _m3(a[k], b[k], oo[k], caminho.concat(k), conf);
+      if (v !== undefined) r[k] = v;
+    });
+    return r;
+  }
+  var ch = _chaveLista(a) && _chaveLista(a) === _chaveLista(b) ? _chaveLista(a) : null;
+  if (ch && (!o || !o.length || _chaveLista(o) === ch)) {
+    var idx = function(l) { var m = {}; (l || []).forEach(function(x) { m[x[ch]] = x; }); return m; };
+    var A = idx(a), B = idx(b), O = idx(o);
+    var ordemA = a.map(function(x) { return x[ch]; });
+    var ordemO = (o || []).map(function(x) { return x[ch]; }).filter(function(id) { return A[id]; });
+    // Quem não mexeu na ordem cede: se a ordem de `a` é a da base, vale a de `b`.
+    var ref = _assinatura(ordemA.filter(function(id) { return O[id]; })) === _assinatura(ordemO) ? b : a;
+    var ids = ref.map(function(x) { return x[ch]; });
+    a.concat(b).forEach(function(x) { if (ids.indexOf(x[ch]) < 0) ids.push(x[ch]); });
+    var out = [];
+    ids.forEach(function(id) {
+      var it = A[id] || B[id] || {};
+      var v = _m3(A[id], B[id], O[id], caminho.concat(it.name || it.label || id), conf);
+      if (v !== undefined) out.push(v);
+    });
+    return out;
+  }
+  conf.push({ caminho: caminho, a: a, b: b });
+  return a;
+}
+var _ROTULO_SUBCAMPO = {
+  weight: 'carga', sets: 'séries', rest: 'descanso', notes: 'observação', name: 'nome', status: 'status',
+  lesoes: 'lesões', prioridades: 'prioridades', objetivos: 'objetivos', obs: 'observações', peso: 'peso',
+  idade: 'idade', altura: 'altura', academia: 'academia', nomesExercicios: 'nomes dos exercícios', exercises: 'exercícios'
+};
+function _textoCaminho(c) {
+  return c.filter(function(p) { return p !== 'exercises'; })
+    .map(function(p, i) { return i === 0 ? (_ROTULO_CAMPO[p] || p) : (_ROTULO_SUBCAMPO[p] || p); }).join(' \u00b7 ');
+}
+
 // `preferido` decide os campos que divergiram de verdade; `outro` contribui registros e o que
 // for unanime. Devolve o estado unido, a lista do que precisaria de escolha e o que veio do outro.
-function _mesclarEstados(preferido, outro) {
+function _mesclarEstados(preferido, outro, base) {
   var A = stripUIFields(JSON.parse(JSON.stringify(preferido || {})));
   var B = stripUIFields(JSON.parse(JSON.stringify(outro || {})));
+  // v0.9.2.63: os dois lados e a base comparados já normalizados, senão uma diferença só de
+  // forma (nome antigo × código do catálogo) pareceria edição.
+  _normalizarObjeto(A); _normalizarObjeto(B);
+  var O = base ? stripUIFields(JSON.parse(JSON.stringify(base))) : null;
   var bMaisNovo = _carimboT(B) > _carimboT(A);
-  var m = A, pend = [];
+  var m = A, pend = [], detalhes = [];
 
   var rem = {};
   ['history', 'bikeHistory', 'bioimpedancia'].forEach(function(t) {
@@ -14656,7 +14797,14 @@ function _mesclarEstados(preferido, outro) {
   _ressincronizarSeries(serA, m.history, nomes);
   _ressincronizarSeries(serB, m.history, nomes);
   m.series = serA;
-  if (_assinatura(serA) !== _assinatura(serB)) pend.push('Biblioteca');
+  if (O && O.series) {
+    var serO = JSON.parse(JSON.stringify(O.series));
+    _ressincronizarSeries(serO, m.history, nomes);
+    var confS = [];
+    m.series = _m3(serA, serB, serO, ['Biblioteca'], confS) || [];
+    confS.forEach(function(c) { detalhes.push({ rotulo: _textoCaminho(c.caminho), a: c.a, b: c.b }); });
+    if (confS.length) pend.push('Biblioteca');
+  } else if (_assinatura(serA) !== _assinatura(serB)) pend.push('Biblioteca');
 
   if (A.bikeOdo || B.bikeOdo) {
     var od = _mesclarOdometro(A.bikeOdo, B.bikeOdo);
@@ -14679,15 +14827,23 @@ function _mesclarEstados(preferido, outro) {
       return;
     }
     var rot = _ROTULO_CAMPO[k] || k;
+    if (O) {
+      var conf = [];
+      var v3 = _m3(va, vb, O[k], [k], conf);
+      if (v3 === undefined) delete m[k]; else m[k] = v3;
+      conf.forEach(function(c) { detalhes.push({ rotulo: _textoCaminho(c.caminho), a: c.a, b: c.b }); });
+      if (conf.length && pend.indexOf(rot) < 0) pend.push(rot);
+      return;
+    }
     if (pend.indexOf(rot) < 0) pend.push(rot);
   });
 
-  return { estado: m, pendencias: pend, novos: novos };
+  return { estado: m, pendencias: pend, novos: novos, detalhes: detalhes };
 }
 
 function _pendenciasConflito(nuvemState) {
   if (!nuvemState) return '';
-  try { return _mesclarEstados(state, nuvemState).pendencias.join(', '); } catch (e) { return ''; }
+  try { return _mesclarEstados(state, nuvemState, _lerBaseSync()).pendencias.join(', '); } catch (e) { return ''; }
 }
 
 // Divergencia detectada (leitura ou envio). Sem pendencia, junta e sobe sozinho; com pendencia,
@@ -14696,7 +14852,8 @@ function _tentarMesclar(nuvemState, nuvemISO) {
   if (typeof nuvemState === 'string') { try { nuvemState = JSON.parse(nuvemState); } catch (e) { nuvemState = null; } }
   if (!nuvemState || !nuvemISO) { _registrarConflito(nuvemISO); return false; }
   var r;
-  try { r = _mesclarEstados(state, nuvemState); } catch (e) {
+  var base = _lerBaseSync();
+  try { r = _mesclarEstados(state, nuvemState, base); } catch (e) {
     console.warn('mescla falhou:', e);
     _registrarConflito(nuvemISO);
     return false;
@@ -14708,6 +14865,7 @@ function _tentarMesclar(nuvemState, nuvemISO) {
   state = Object.assign(loadState(), r.estado);
   restaurarUIFields(uiLocal);
   state._syncBase = nuvemISO;
+  _gravarBaseSync(nuvemISO, nuvemState);
   state._updatedAt = new Date().toISOString();
   saveState(true);
   _lastDataSig = _assinatura(buildCloudPayload());
@@ -15140,9 +15298,11 @@ loadPersistedState(function() {
   // nasce null, a primeira gravacao depois do boot conta como "mudou" seja qual for, e uma
   // troca de aba logo apos abrir o app carimbaria o dado. E a comparacao vale offline: nao
   // depende de haver sessao nem de a nuvem ter respondido.
-  var _mexeuModelo = _normalizarModeloContinuo();
-  var _mexeuCatalogo = _normalizarExerciciosCatalogo();
-  if (_mexeuModelo || _mexeuCatalogo) saveState(false, false);
+  // v0.9.2.63: a normalização NÃO é edição do usuário. Ela é determinística (todo aparelho faz
+  // a mesma coisa com o mesmo dado), então grava sem carimbar. Carimbada, ela fazia um aparelho
+  // com dado antigo parecer "editado" ao abrir uma versão nova; se a nuvem também tivesse mudado,
+  // virava conflito sem ninguém ter mexido em nada (foi o que desfez a Biblioteca em 14/12/2026).
+  if (_normalizarTudo()) saveState(true);
   _lastDataSig = _assinatura(buildCloudPayload());
   _cloudExpected = hasCloudAccount();
   updateDbStamp();
