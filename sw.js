@@ -1,4 +1,7 @@
-const CACHE_NAME = 'treino-v627';
+const CACHE_NAME = 'treino-v628';
+// Cache próprio das ilustrações (ex/*.webp): fica fora da troca de versão, para não baixar
+// tudo de novo a cada atualização do app. Se um desenho mudar, trocar o sufixo -v1.
+const CACHE_EX = 'treino-ex-v1';
 const INDEX_CACHE_KEY = './index.html';
 
 self.addEventListener('message', function(event) {
@@ -27,7 +30,7 @@ self.addEventListener('activate', function(event) {
   event.waitUntil(
     caches.keys().then(function(keys) {
       return Promise.all(
-        keys.filter(function(key) { return key !== CACHE_NAME; })
+        keys.filter(function(key) { return key !== CACHE_NAME && key !== CACHE_EX; })
             .map(function(key) { return caches.delete(key); })
       );
     })
@@ -77,6 +80,21 @@ self.addEventListener('fetch', function(event) {
             });
           });
         })
+    );
+    return;
+  }
+
+  // Ilustrações dos exercícios: cache-first com gravação, para abrirem na academia sem sinal.
+  if (/\/ex\/[^\/]+\.webp$/.test(new URL(event.request.url).pathname)) {
+    event.respondWith(
+      caches.open(CACHE_EX).then(function(c) {
+        return c.match(event.request).then(function(hit) {
+          return hit || fetch(event.request).then(function(resp) {
+            if (resp && resp.ok) c.put(event.request, resp.clone());
+            return resp;
+          });
+        });
+      })
     );
     return;
   }
