@@ -1018,7 +1018,7 @@ if (window.supabase) window._supabaseCreateClient = window.supabase.createClient
   <div class="header-brand">
     <div class="logo">TREINO</div>
     <div class="header-meta">
-      <span class="header-version">v0.9.2.63</span>
+      <span class="header-version">v0.9.2.64</span>
       <span id="dbStamp" title="Última atualização dos dados">⟳ —</span>
     </div>
   </div>
@@ -1066,10 +1066,10 @@ if (window.supabase) window._supabaseCreateClient = window.supabase.createClient
     <div class="perfil-section">
       <div class="perfil-section-title">DADOS FÍSICOS</div>
       <div class="perfil-grid">
-        <div class="perfil-field"><label>Altura (cm)</label><input type="number" id="pf-altura" placeholder="176" oninput="savePerfil()"></div>
-        <div class="perfil-field"><label>Peso atual (kg)</label><input type="number" id="pf-peso" placeholder="68" oninput="savePerfil()"></div>
-        <div class="perfil-field"><label>Idade</label><input type="number" id="pf-idade" placeholder="40" oninput="savePerfil()"></div>
-        <div class="perfil-field"><label>Peso objetivo (kg)</label><input type="number" id="pf-pesoobj" placeholder="75" oninput="savePerfil()"></div>
+        <div class="perfil-field"><label>Altura (cm)</label><input type="number" id="pf-altura" placeholder="Ex: 170" oninput="savePerfil()"></div>
+        <div class="perfil-field"><label>Peso atual (kg)</label><input type="number" id="pf-peso" placeholder="Ex: 65" oninput="savePerfil()"></div>
+        <div class="perfil-field"><label>Idade</label><input type="number" id="pf-idade" placeholder="Ex: 25" oninput="savePerfil()"></div>
+        <div class="perfil-field"><label>Peso objetivo (kg)</label><input type="number" id="pf-pesoobj" placeholder="Ex: 60" oninput="savePerfil()"></div>
       </div>
     </div>
 
@@ -1086,17 +1086,17 @@ if (window.supabase) window._supabaseCreateClient = window.supabase.createClient
     <div class="perfil-section">
       <div class="perfil-section-title">OBJETIVOS</div>
       <div class="perfil-field full"><label>Objetivos principais</label>
-        <textarea id="pf-objetivos" placeholder="Ex: hipertrofia, perda de gordura abdominal, sem passar de 75kg" oninput="savePerfil()"></textarea>
+        <textarea id="pf-objetivos" placeholder="Ex: ganhar massa muscular, perder gordura, melhorar o condicionamento" oninput="savePerfil()"></textarea>
       </div>
       <div class="perfil-field full"><label>Grupos musculares prioritários</label>
-        <textarea id="pf-prioridades" placeholder="Ex: ombros e costas são os preferidos. Pernas precisam de mais atenção mas tenho resistência." oninput="savePerfil()"></textarea>
+        <textarea id="pf-prioridades" placeholder="Ex: quero dar mais atenção a pernas e glúteos; braços são secundários" oninput="savePerfil()"></textarea>
       </div>
     </div>
 
     <div class="perfil-section">
       <div class="perfil-section-title">ROTINA DE TREINO</div>
       <div class="perfil-grid">
-        <div class="perfil-field"><label>Dias de treino/semana</label><input type="number" id="pf-dias" placeholder="5" oninput="savePerfil()"></div>
+        <div class="perfil-field"><label>Dias de treino/semana</label><input type="number" id="pf-dias" placeholder="Ex: 3" oninput="savePerfil()"></div>
         <div class="perfil-field"><label>Treina fins de semana?</label>
           <select id="pf-fds" onchange="savePerfil()">
             <option value="sim">Sim</option>
@@ -1106,7 +1106,7 @@ if (window.supabase) window._supabaseCreateClient = window.supabase.createClient
         </div>
       </div>
       <div class="perfil-field full"><label>Estilo de treino</label>
-        <textarea id="pf-estilo" placeholder="Ex: treino explosivo com cargas altas para o porte. Precisa de moderação para evitar lesões." oninput="savePerfil()"></textarea>
+        <textarea id="pf-estilo" placeholder="Ex: prefiro treinos curtos e intensos; gosto mais de máquinas do que de pesos livres" oninput="savePerfil()"></textarea>
       </div>
     </div>
 
@@ -1134,13 +1134,21 @@ if (window.supabase) window._supabaseCreateClient = window.supabase.createClient
     </div>
 
     <div class="perfil-section">
+      <div class="perfil-section-title">MÓDULOS</div>
+      <label style="display:flex;gap:10px;align-items:flex-start;cursor:pointer;font-family:DM Sans,sans-serif;font-size:14px;color:var(--text)">
+        <input type="checkbox" id="pf-modulo-bike" onchange="moduloBikeAlternar(this.checked)" style="width:20px;height:20px;margin-top:1px;flex-shrink:0">
+        <span>Bike<br><span style="font-size:12px;color:var(--muted)">Registro de pedais, manutenção da bicicleta e pedal na escolha do treino.</span></span>
+      </label>
+    </div>
+
+    <div class="perfil-section" id="perfil-bike-campos">
       <div class="perfil-section-title">CICLISMO</div>
       <div style="display:flex;gap:12px;flex-wrap:wrap">
         <div class="perfil-field" style="flex:1;min-width:140px"><label>Bike</label>
-          <input type="text" id="pf-bike-modelo" placeholder="Ex: Colnago V4Rs" oninput="savePerfil()">
+          <input type="text" id="pf-bike-modelo" placeholder="Ex: speed, mountain bike, urbana" oninput="savePerfil()">
         </div>
         <div class="perfil-field" style="flex:1;min-width:140px"><label>GPS / Computador</label>
-          <input type="text" id="pf-bike-gps" placeholder="Ex: GEOID CC-700" oninput="savePerfil()">
+          <input type="text" id="pf-bike-gps" placeholder="Ex: Garmin, aplicativo no celular" oninput="savePerfil()">
         </div>
         <div class="perfil-field" style="flex:1;min-width:100px"><label>Rides/semana</label>
           <input type="number" id="pf-bike-rides" placeholder="Ex: 4" min="1" max="7" oninput="savePerfil()">
@@ -1162,9 +1170,13 @@ if (window.supabase) window._supabaseCreateClient = window.supabase.createClient
         </div>
       </div>
       <div class="perfil-field full" style="margin-top:4px"><label>Restrições / observações de ciclismo</label>
-        <textarea id="pf-bike-obs" placeholder="Ex: tendão patelar direito — cadência alta, sem sprints longos. Não pedala em dia D (pernas)." oninput="savePerfil()" rows="2"></textarea>
+        <textarea id="pf-bike-obs" placeholder="Ex: dor no joelho em subidas longas" oninput="savePerfil()" rows="2"></textarea>
       </div>
-      <div class="perfil-field full" style="margin-top:4px"><label>Outras atividades aeróbicas</label>
+    </div>
+
+    <div class="perfil-section">
+      <div class="perfil-section-title">CARDIO</div>
+      <div class="perfil-field full"><label>Atividades aeróbicas</label>
         <textarea id="pf-aerobico" placeholder="Ex: caminhada, elíptico, natação..." oninput="savePerfil()" rows="2"></textarea>
       </div>
     </div>
@@ -1172,7 +1184,7 @@ if (window.supabase) window._supabaseCreateClient = window.supabase.createClient
     <div class="perfil-section">
       <div class="perfil-section-title">LESÕES E RESTRIÇÕES</div>
       <div class="perfil-field full"><label>Histórico de lesões e restrições</label>
-        <textarea id="pf-lesoes" placeholder="Ex: tendão bíceps distal bilateral — apenas pegada neutra. Tendão perna direita — cautela no leg press pesado. Overhead press é seguro e prioritário." oninput="savePerfil()" rows="4"></textarea>
+        <textarea id="pf-lesoes" placeholder="Ex: dor no ombro direito ao levantar o braço acima da cabeça; evitar agachamento muito profundo" oninput="savePerfil()" rows="4"></textarea>
       </div>
     </div>
 
@@ -1233,63 +1245,12 @@ if (window.supabase) window._supabaseCreateClient = window.supabase.createClient
 
 <script>
 // ─────────────────────────── DATA ───────────────────────────
-const DEFAULT_DATA = (function() {
-  var s1 = {id:'s1',name:'OMBROS',label:'A',lastDone:null,variants:['Principal','Variação B'],activeVariant:0,exercises:[
-    {id:'e1',name:'Overhead Press Sentado',sets:'2x5 + 1x6',weight:'24kg cada lado',notes:'',status:'undone'},
-    {id:'e2',name:'Levantamento Lateral em Pé c/ Halteres',sets:'3x7',weight:'12-14kg cada lado',notes:'',status:'undone'},
-    {id:'e3',name:'Levantamento Frontal em Pé c/ Halteres',sets:'3x7',weight:'Repetir peso do lateral',notes:'',status:'undone'},
-    {id:'e4',name:'Crucifixo Inverso Unilateral na Polia',sets:'3x7',weight:'5 pesos (tipo 1) h13 / 7.5-10kg (tipo 2)',notes:'',status:'undone'},
-    {id:'e5',name:'Levantamento Lateral na Polia',sets:'3x7',weight:'2.5 pesos',notes:'',status:'undone'},
-    {id:'e6',name:'Levantamento Frontal Unilateral na Polia',sets:'3x7',weight:'Repetir peso do lateral',notes:'',status:'undone'},
-    {id:'e7',name:'Levantamento Frontal Bilateral (Corda) na Polia',sets:'3x10',weight:'17.5kg (tipo 1)',notes:'',status:'undone'},
-    {id:'e8',name:'Overhead Press em Pé',sets:'3x5',weight:'18-20kg cada lado',notes:'',status:'undone'},
-    {id:'e9',name:'Reverse Fly na Máquina',sets:'3x8',weight:'50kg',notes:'',status:'undone'},
-    {id:'e10',name:'Overhead Press Neutro na Máquina',sets:'3x5',weight:'Checar peso',notes:'',status:'undone'},
-    {id:'e11',name:'Abdominal no Banco Declinado',sets:'2x(5+6 alt) + 1x25',weight:'Anilha 10kg no peito',notes:'',status:'undone'}
-  ]};
-  var s2 = {id:'s2',name:'COSTAS / BÍCEPS',label:'B',lastDone:null,variants:['Principal'],activeVariant:0,exercises:[
-    {id:'e12',name:'Pull-up Aberto',sets:'3x6',weight:'66kg máquina',notes:'',status:'undone'},
-    {id:'e13',name:'Pull-up Fechado Pronado',sets:'3x6',weight:'66kg máquina',notes:'Atenção ao ombro',status:'undone'},
-    {id:'e14',name:'Hammer Curl',sets:'3x10',weight:'20kg cada lado',notes:'',status:'undone'},
-    {id:'e15',name:'Chin-up Fechado Neutro',sets:'3x7',weight:'61kg máquina',notes:'',status:'undone'},
-    {id:'e16',name:'Remo Alternado na Máquina de Anilha',sets:'3x7',weight:'33kg',notes:'',status:'undone'},
-    {id:'e17',name:'Remo Aberto na Máquina de Anilha',sets:'3x10',weight:'Peso máximo',notes:'',status:'undone'},
-    {id:'e18',name:'Remo Alternado na Máquina sem Anilha',sets:'3x7',weight:'54-59-63kg',notes:'Suporte na última posição',status:'undone'},
-    {id:'e19',name:'Remada Unilateral com Haltere',sets:'3x7',weight:'32kg',notes:'',status:'undone'},
-    {id:'e20',name:'Rosca Direta em Pé na Máquina de Anilha',sets:'3x9',weight:'13.75kg tipo 2 (corda)',notes:'',status:'undone'}
-  ]};
-  var s3 = {id:'s3',name:'PEITO / TRÍCEPS',label:'C',lastDone:null,variants:['Principal'],activeVariant:0,exercises:[
-    {id:'e21',name:'Supino Reto c/ Halteres',sets:'3x6',weight:'26-28-30kg cada lado',notes:'',status:'undone'},
-    {id:'e22',name:'Skull Crusher',sets:'3x5',weight:'10-12.5kg cada lado',notes:'',status:'undone'},
-    {id:'e23',name:'Fly com Halteres',sets:'3x5',weight:'16-18-20kg',notes:'',status:'undone'},
-    {id:'e24',name:'Tríceps na Barra (Calistenia)',sets:'3x8',weight:'---',notes:'',status:'undone'},
-    {id:'e25',name:'Fly na Máquina',sets:'3x8',weight:'66-73-79kg',notes:'Joinville: banco 8, dist 1',status:'undone'},
-    {id:'e26',name:'Tríceps Alternado na Polia',sets:'3x10',weight:'36-41kg (tipo 1) h14 / 17.5-20kg (tipo 2) / 21.6kg (tipo 3) h13',notes:'',status:'undone'},
-    {id:'e27',name:'Crossover na Máquina',sets:'3x8',weight:'18-23kg (tipo 1) / 12.5-14.7kg (tipo 3) / 13.75kg (Join.)',notes:'',status:'undone'},
-    {id:'e28',name:'French Press com Haltere',sets:'3x7',weight:'22-24kg',notes:'',status:'undone'},
-    {id:'e29',name:'Supino na Máquina Sentado',sets:'3x7',weight:'45-50kg',notes:'Banco h2 incl2 / Joinville 42.5kg dist1 banco4',status:'undone'},
-    {id:'e30',name:'Tríceps na Máquina em Pé (barra reta)',sets:'3x7',weight:'45kg (tipo 1) / 27.5kg (tipo 2)',notes:'',status:'undone'},
-    {id:'e31',name:'Supino Inclinado',sets:'3x5',weight:'10kg cada lado (barra)',notes:'Banco h min, barra pos 2',status:'undone'},
-    {id:'e32',name:'Tríceps na Máquina Sentado',sets:'3x7',weight:'72-79kg',notes:'',status:'undone'},
-    {id:'e33',name:'Supino Reto com Barra',sets:'3x5',weight:'15kg cada lado',notes:'',status:'undone'},
-    {id:'e34',name:'Abdominal no Banco Declinado',sets:'2x(5+6 alt) + 1x25',weight:'Anilha 10kg no peito',notes:'',status:'undone'}
-  ]};
-  var s4 = {id:'s4',name:'PERNAS',label:'D',lastDone:null,variants:['Principal','Variação B'],activeVariant:0,exercises:[
-    {id:'e35',name:'Abre Perna (Abdutor)',sets:'3x10',weight:'87.5-95-102.5kg (Joinville)',notes:'Banco 3o pino',status:'undone'},
-    {id:'e36',name:'Fecha Perna (Adutor)',sets:'3x10',weight:'110-117.5-125kg (Joinville)',notes:'',status:'undone'},
-    {id:'e37',name:'Leg Extension',sets:'3x7',weight:'72.5-80-87.5kg',notes:'Perna p3, banco p5 / Joinville dist L alt 11',status:'undone'},
-    {id:'e38',name:'Leg Curl',sets:'3x7',weight:'50-57.5-65kg',notes:'Dist 4 alt 2 banco 5 / Joinville dist M alt 0',status:'undone'},
-    {id:'e39',name:'Leg Press Inclinado',sets:'3x5',weight:'100-140kg cada lado',notes:'',status:'undone'},
-    {id:'e40',name:'Glúteo na Máquina (Kickback)',sets:'3x7',weight:'36-41kg',notes:'',status:'undone'},
-    {id:'e41',name:'Agachamento Livre',sets:'3x4',weight:'10-20kg cada lado',notes:'',status:'undone'},
-    {id:'e42',name:'Agachamento no Smith',sets:'3x5',weight:'20kg cada lado',notes:'',status:'undone'},
-    {id:'e43',name:'Calf Raise na Máquina',sets:'3x9',weight:'90-99kg',notes:'Banco h5 / 20kg sentado / 57.5-72.5kg Joinville',status:'undone'},
-    {id:'e44',name:'Avanço com Halteres',sets:'3x4',weight:'12kg cada lado',notes:'',status:'undone'},
-    {id:'e45',name:'Avanço no Smith',sets:'3x4',weight:'12kg cada lado',notes:'',status:'undone'},
-    {id:'e46',name:'Leg Press na Máquina',sets:'3x7',weight:'108-117kg',notes:'Banco h5',status:'undone'}
-  ]};
-  return {_version:3, series:[s1,s2,s3,s4], history:[]};
-})();
+// v0.9.2.64: o estado de fábrica é VAZIO. Antes era a Biblioteca do Richard de quando o app era
+// só dele (séries A a D, com os exercícios e cargas dele), e todo aparelho novo, sem login, abria
+// com ela. Quem já tem dados não é afetado: loadState() só serve de base para o Object.assign com o
+// dado salvo, que sempre traz as próprias séries. A Biblioteca de um usuário novo será montada pelo
+// onboarding (v0.9.2.65).
+const DEFAULT_DATA = { _version: 3, series: [], history: [] };
 
 // ─────────────────────────── STATE ───────────────────────────
 const DATA_VERSION = 3;
@@ -1374,20 +1335,21 @@ function renderTabs() {
   tbike.className = 'tab' + (currentTab === 'bike' ? ' active' : '');
   tbike.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" style="vertical-align:-2px;margin-right:2px"><circle cx="12" cy="12" r="9.5"/><circle cx="12" cy="12" r="6.7"/><circle cx="12" cy="12" r="3.8"/><line x1="12" y1="0.8" x2="12" y2="3.2"/><line x1="12" y1="20.8" x2="12" y2="23.2"/><line x1="0.8" y1="12" x2="3.2" y2="12"/><line x1="20.8" y1="12" x2="23.2" y2="12"/><line x1="4" y1="4" x2="5.7" y2="5.7"/><line x1="18.3" y1="18.3" x2="20" y2="20"/><line x1="4" y1="20" x2="5.7" y2="18.3"/><line x1="18.3" y1="5.7" x2="20" y2="4"/></svg> BIKE';
   tbike.onclick = () => switchTab('bike');
-  tabs.appendChild(tbike);
+  if (_moduloBike()) tabs.appendChild(tbike);
 }
 
 function switchTab(id) {
   // As abas HISTÓRICO e PLANO eram do modelo de ciclos e não existem mais. O id ainda pode
   // chegar de uma aba guardada por uma versão antiga.
   if (id === 'history' || id === 'ia') id = 'agenda';
+  if (id === 'bike' && !_moduloBike()) id = 'agenda';   // módulo desligado (v0.9.2.64)
 
   currentTab = id;
   document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
   if (id === 'bike') { document.getElementById('view-bike').classList.add('active'); renderBikeTab(); }
   else if (id === 'agenda') { document.getElementById('view-agenda').classList.add('active'); renderAgendaLinear(); }
   else if (id === 'perfil') { document.getElementById('view-perfil').classList.add('active'); setTimeout(loadPerfil, 50); }
-  else if (id === 'biblioteca') { document.getElementById('view-biblioteca').classList.add('active'); renderBiblioteca(state.lastBibTab && state.lastBibTab.startsWith('workout-') ? state.lastBibTab : (currentTab.startsWith('workout-') ? currentTab : 'workout-'+state.series[0].id)); }
+  else if (id === 'biblioteca') { document.getElementById('view-biblioteca').classList.add('active'); renderBiblioteca(state.lastBibTab && state.lastBibTab.startsWith('workout-') ? state.lastBibTab : (currentTab.startsWith('workout-') ? currentTab : (state.series[0] ? 'workout-'+state.series[0].id : ''))); }
   else if (id.startsWith('workout-')) {
     // Switch to biblioteca and activate the right serie sub-tab
     currentTab = id;
@@ -2074,6 +2036,18 @@ function renderBiblioteca(activeId) {
   var bibContent = document.getElementById('biblioteca-content');
   if (!bibTabs || !bibContent) return;
 
+  // Biblioteca vazia (usuário novo, v0.9.2.64): só o botão de criar série e uma explicação.
+  if (!(state.series || []).length) {
+    bibTabs.innerHTML = '';
+    var bNova = document.createElement('button');
+    bNova.className = 'bib-tab'; bNova.style.color = 'var(--accent)'; bNova.textContent = '+ SÉRIE';
+    bNova.onclick = function() { openAddSerie(); };
+    bibTabs.appendChild(bNova);
+    bibContent.innerHTML = '<div style="padding:24px 4px;font-family:DM Sans,sans-serif;font-size:14px;color:var(--muted);line-height:1.6">' +
+      'Sua Biblioteca ainda está vazia. Crie uma série (por exemplo, A — Peito e Tríceps) e acrescente os exercícios do catálogo.</div>';
+    return;
+  }
+
   // Default to first serie if no active workout tab
   if (!activeId || !activeId.startsWith('workout-')) {
     var firstNonCore = state.series.find(function(s) { return s.label !== 'Core'; });
@@ -2195,6 +2169,33 @@ function buildCoreHTML() {
 
 // Perfil de quem ainda não preencheu nada: vazio. Até a v0.9.2.55 vinha com os dados do autor
 // (altura, peso, idade, lesões, objetivos), que iam para a IA como se fossem do usuário.
+// ═══ MÓDULOS (v0.9.2.64) ═══
+// Partes do app que nem todo usuário usa. A primeira é a Bike (registro de pedais, manutenção e o
+// pedal na decisão do treino). Sem escolha explícita no Perfil, fica ligada para quem já tem dado
+// de bike e desligada para quem chega; a escolha explícita vale sempre. Desligar não apaga nada.
+function _moduloBike() {
+  var m = (state.perfil && state.perfil.modulos) || {};
+  if (typeof m.bike === 'boolean') return m.bike;
+  return !!((state.bikeHistory && state.bikeHistory.length) || state.bikeOdo || (state.perfil && state.perfil.bikeModelo));
+}
+function moduloBikeAlternar(ligar) {
+  pushUndo(ligar ? 'Ligar módulo Bike' : 'Desligar módulo Bike');
+  var mod = Object.assign({}, (state.perfil && state.perfil.modulos) || {}, { bike: !!ligar });
+  state.perfil = Object.assign({}, state.perfil, { modulos: mod });
+  saveState();
+  renderTabs();
+  _aplicarModulosPerfil();
+  if (typeof renderAgendaLinear === 'function') renderAgendaLinear();
+  toast(ligar ? 'Bike ligada' : 'Bike desligada (os dados continuam guardados)');
+}
+function _aplicarModulosPerfil() {
+  var on = _moduloBike();
+  var chk = document.getElementById('pf-modulo-bike');
+  if (chk) chk.checked = on;
+  var sec = document.getElementById('perfil-bike-campos');
+  if (sec) sec.style.display = on ? '' : 'none';
+}
+
 var DEFAULT_PERFIL = {
   altura: '', peso: '', idade: '', pesoobj: '',
   objetivos: '', prioridades: '', dias: '', fds: '', estilo: '', aerobico: '',
@@ -2367,6 +2368,7 @@ function renderTokenUsage() {
 }
 
 function loadPerfil() {
+  _aplicarModulosPerfil();
   _renderChaveSalva();
   renderTokenUsage();
   var p = state.perfil || DEFAULT_PERFIL;
@@ -3231,6 +3233,7 @@ function _rideDeHoje() {
 }
 
 function _pedalHoje() {
+  if (!_moduloBike()) return false;   // sem o módulo Bike não existe pedal na decisão (v0.9.2.64)
   if (_pedalRegistradoHoje()) return true;
   return state.pedalHoje !== false;   // padrão SIM
 }
@@ -3306,6 +3309,7 @@ function _textoRotacao() {
     // pernas, e nada sobre QUANTO foi pedalado. Sem isso ela nao tinha como distinguir uma noite
     // livre depois de uma semana leve de uma noite livre depois de 50km em dois dias — e escrevia
     // "nao ha dados de ciclismo recente", que era a verdade do ponto de vista dela.
+    if (_moduloBike()) {   // sem o módulo Bike não há ciclismo a informar (v0.9.2.64)
     var MSd = 86400000, z = new Date(); z.setHours(0, 0, 0, 0);
     var janelas = [3, 7], cargas = [];
     var rides = (state.bikeHistory || []).map(function(r) {
@@ -3326,6 +3330,7 @@ function _textoRotacao() {
     var rideHoje = _rideDeHoje();
     l.push('  PEDAL HOJE: ' + (p.pedalHoje ? 'SIM' : 'NÃO') +
       (rideHoje ? ' (já registrado' + (rideHoje.hora ? ', às ' + rideHoje.hora : '') + ')' : ''));
+    }
     if (p.labelPernas) {
       l.push('  Série de pernas (' + nomeDe(p.labelPernas) + '): ' +
         (p.diasSemPernas === null ? 'nunca registrada' : 'último registro há ' + p.diasSemPernas + ' dia(s)'));
@@ -4224,7 +4229,7 @@ function renderAcademia() {
   };
   el.innerHTML =
     '<div class="perfil-grid">' +
-      '<div class="perfil-field"><label>Academia</label><input type="text" id="acad-nome" value="' + escHtml(a.nome) + '" placeholder="Ex: Force One Londrina" oninput="academiaSalvarCampos()"></div>' +
+      '<div class="perfil-field"><label>Academia</label><input type="text" id="acad-nome" value="' + escHtml(a.nome) + '" placeholder="Ex: academia do bairro" oninput="academiaSalvarCampos()"></div>' +
       '<div class="perfil-field"><label>Tipo</label>' + sel('acad-tipo', Object.keys(ACADEMIA_TIPOS).map(function(k) { return [k, ACADEMIA_TIPOS[k].rotulo]; }), a.tipo, 'academiaSalvarCampos()') + '</div>' +
       '<div class="perfil-field"><label>Nomes de exercícios novos</label>' + sel('acad-nomes', [['pt', 'Em português'], ['en', 'Internacional (inglês)']], p.nomesExercicios === 'en' ? 'en' : 'pt', 'academiaSalvarCampos()') + '</div>' +
     '</div>' +
@@ -5129,10 +5134,10 @@ function renderProximoTreino() {
           '<br><span style="font-size:9px;font-family:DM Mono,monospace;color:var(--muted);letter-spacing:.5px">TREINO</span>' +
         '</span>' +
         titulo +
-        '<span style="display:flex;align-items:center;gap:6px;flex-shrink:0">' +
+        (_moduloBike() ? '<span style="display:flex;align-items:center;gap:6px;flex-shrink:0">' +
           '<span style="font-family:DM Mono,monospace;font-size:9px;color:var(--muted);letter-spacing:.5px">PEDAL</span>' +
           btn(p.pedalHoje, p.pedalHoje ? 'SIM' : 'N\u00c3O') +
-        '</span>' +
+        '</span>' : '') +
       '</div>' +
       '<div style="padding:0 16px 12px;display:flex;flex-direction:column;gap:3px">' + rodape + '</div>' +
       _painelProjecao(dec) +
@@ -7804,7 +7809,7 @@ function renderBikeTab() {
       '<div style="font-family:Bebas Neue,sans-serif;font-size:26px;color:var(--accent);letter-spacing:2px;margin-bottom:4px">CONFIGURAR BIKE</div>' +
       '<p style="font-family:DM Sans,sans-serif;font-size:13px;color:var(--muted);margin:0 0 16px">O odômetro total conta apenas os km rodados por você desde a compra. Insira os dados iniciais:</p>' +
       '<label style="font-family:DM Mono,monospace;font-size:10px;letter-spacing:1px;color:var(--muted)">NOME / MODELO DA BIKE</label>' +
-      '<input id="bike-setup-nome" type="text" placeholder="ex: Colnago" style="display:block;width:100%;box-sizing:border-box;margin:4px 0 12px;padding:10px;border-radius:8px;border:1px solid var(--border);background:var(--surface2);color:var(--text);font-family:DM Mono,monospace">' +
+      '<input id="bike-setup-nome" type="text" placeholder="ex: minha speed" style="display:block;width:100%;box-sizing:border-box;margin:4px 0 12px;padding:10px;border-radius:8px;border:1px solid var(--border);background:var(--surface2);color:var(--text);font-family:DM Mono,monospace">' +
       '<label style="font-family:DM Mono,monospace;font-size:10px;letter-spacing:1px;color:var(--muted)">DATA DA COMPRA (dd/mm/aaaa)</label>' +
       '<div style="display:flex;gap:6px;margin:4px 0 8px">' +
       '<input id="bike-setup-data" type="text" inputmode="numeric" placeholder="dd/mm/aaaa" style="flex:1;box-sizing:border-box;padding:10px;border-radius:8px;border:1px solid var(--border);background:var(--surface2);color:var(--text);font-family:DM Mono,monospace">' +
@@ -12299,7 +12304,7 @@ function _barraAcrescentar() {
   return '<div style="display:flex;gap:6px;align-items:center;margin-bottom:10px;flex-wrap:wrap">' +
     '<span style="font-family:DM Mono,monospace;font-size:9px;letter-spacing:1px;color:var(--muted)">ACRESCENTAR</span>' +
     bt('abrirRegistroTreino()', '+ TREINO') +
-    bt("abrirRegistroPedal()", '\ud83d\udeb2 + PEDAL') +
+    (_moduloBike() ? bt("abrirRegistroPedal()", '\ud83d\udeb2 + PEDAL') : '') +
     '</div>';
 }
 
@@ -12316,7 +12321,7 @@ function renderAgendaContinua(list) {
   if (!itens.length) {
     list.innerHTML = _barraAcrescentar() +
       '<div style="color:var(--muted);font-family:DM Mono,monospace;font-size:12px;padding:20px 0">' +
-      'Nenhum registro ainda. Use ACRESCENTAR acima para lançar um treino ou pedal de qualquer dia.</div>';
+      'Nenhum registro ainda. Use ACRESCENTAR acima para lançar um treino' + (_moduloBike() ? ' ou pedal' : '') + ' de qualquer dia.</div>';
     return;
   }
 
