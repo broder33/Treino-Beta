@@ -1136,6 +1136,18 @@ var _HOST_CLAUDE = !!(window.claude && typeof window.claude.use === 'function');
   .ob-campo { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
   .ob-campo .modal-input { width: 100%; box-sizing: border-box; }
   .ob-sx { align-items: center; justify-content: center; min-height: 44px; padding: 8px 6px; font-family: DM Sans, sans-serif; font-size: 13px; }
+  .dica { margin: 0 16px 12px; padding: 12px 14px; border: 1px solid var(--accent3); border-radius: 10px; background: rgba(60,170,255,.06); }
+  .dica-bib { margin: 0 0 12px; }
+  .dica-rot { font-family: DM Mono, monospace; font-size: 9px; letter-spacing: 2px; color: var(--accent3); margin-bottom: 4px; }
+  .dica-txt { font-family: DM Sans, sans-serif; font-size: 13px; color: var(--text); line-height: 1.5; }
+  .dica-txt b { color: var(--text); font-weight: 600; }
+  .dica-acoes { display: flex; justify-content: flex-end; align-items: center; gap: 14px; margin-top: 10px; }
+  .dica-pular { background: none; border: none; color: var(--muted); font-family: DM Mono, monospace; font-size: 11px; cursor: pointer; padding: 8px 2px; }
+  .dica-ok { min-height: 36px; padding: 0 16px; border-radius: 8px; border: 1px solid var(--accent3); background: transparent; color: var(--accent3);
+    font-family: DM Mono, monospace; font-size: 11px; letter-spacing: 1px; cursor: pointer; }
+  .dica-alvo { animation: dica-pulsa 1.6s ease-out infinite; }
+  @keyframes dica-pulsa { 0% { box-shadow: 0 0 0 0 rgba(232,255,60,.55); } 70% { box-shadow: 0 0 0 9px rgba(232,255,60,0); } 100% { box-shadow: 0 0 0 0 rgba(232,255,60,0); } }
+  @media (prefers-reduced-motion: reduce) { .dica-alvo { animation: none; box-shadow: 0 0 0 2px var(--accent); } }
   .ob-boasvindas { padding: 16px; border: 1px solid var(--accent); border-radius: 12px; display: flex; flex-direction: column; gap: 10px; }
   .ficha-ilu { display: block; width: 100%; max-width: 420px; aspect-ratio: 2 / 1; margin: 0 auto 8px; border-radius: 10px; background: var(--surface2); }
   .ficha-video { font-size: 12px; }
@@ -1171,7 +1183,7 @@ var _HOST_CLAUDE = !!(window.claude && typeof window.claude.use === 'function');
   <div class="header-brand">
     <div class="logo">TREINO</div>
     <div class="header-meta">
-      <span class="header-version">v0.9.2.66</span>
+      <span class="header-version">v0.9.2.67</span>
       <span id="dbStamp" title="Última atualização dos dados">⟳ —</span>
     </div>
   </div>
@@ -1291,6 +1303,14 @@ var _HOST_CLAUDE = !!(window.claude && typeof window.claude.use === 'function');
       <div class="perfil-section-title">CÓPIA DE TESTE</div>
       <div style="font-family:DM Sans,sans-serif;font-size:13px;color:var(--muted);line-height:1.5;margin-bottom:10px">Esta cópia roda dentro do Claude, com dados só deste navegador. Recomeçar apaga tudo dela para refazer o onboarding; o app de verdade não é afetado.</div>
       <button class="ob-principal" style="width:100%;margin-top:0;background:transparent;color:var(--danger);border:1px solid var(--danger)" onclick="_hostRecomecar()">RECOMEÇAR DO ZERO</button>
+    </div>
+
+    <div class="perfil-section">
+      <div class="perfil-section-title">DICAS DE USO</div>
+      <label style="display:flex;gap:10px;align-items:flex-start;cursor:pointer;font-family:DM Sans,sans-serif;font-size:14px;color:var(--text)">
+        <input type="checkbox" id="pf-dicas" onchange="dicasAlternar(this.checked)" style="width:20px;height:20px;margin-top:1px;flex-shrink:0">
+        <span>Mostrar dicas de uso<br><span style="font-size:12px;color:var(--muted)">Explicações curtas na primeira vez de cada etapa do treino. Ao religar, elas recomeçam do início.</span></span>
+      </label>
     </div>
 
     <div class="perfil-section">
@@ -2293,10 +2313,10 @@ function renderBiblioteca(activeId) {
 
   // Render active serie or Core view
   if (activeId === 'workout-core') {
-    bibContent.innerHTML = buildCoreHTML();
+    bibContent.innerHTML = _dicaBibliotecaHTML() + buildCoreHTML();
   } else {
     var s = state.series.find(function(s) { return s.id === activeId.replace('workout-', ''); });
-    if (s) bibContent.innerHTML = buildSerieHTML(s);
+    if (s) bibContent.innerHTML = _dicaBibliotecaHTML() + buildSerieHTML(s);
   }
   setTimeout(autoResizeAll, 50);
 }
@@ -2545,6 +2565,8 @@ function _hostRecomecar() {
 function loadPerfil() {
   var ph = document.getElementById('perfil-host');
   if (ph) ph.style.display = _HOST_CLAUDE ? '' : 'none';
+  var chkDicas = document.getElementById('pf-dicas');
+  if (chkDicas) chkDicas.checked = _dicasAtivas();
   _aplicarModulosPerfil();
   _renderChaveSalva();
   renderTokenUsage();
@@ -3783,6 +3805,8 @@ function _aplicarRegistroTreino() {
   _registroPendente = null;
   // Registrado o treino, a decisão cumpriu seu papel: daqui em diante quem manda é o histórico.
   if (state.proximoDecidido) delete state.proximoDecidido;
+  // Dicas (v0.9.2.67): registrar cumpre as da projeção e libera a de "treino salvo".
+  if (_dicasAtivas()) { _dicaVista('proj-usar'); _dicaVista('proj-registrar'); var dRg = _dicasObj(); dRg.registrou = true; _dicasGravar(dRg); }
   // A conversa é sobre o próximo treino: registrado o treino, ela termina (v0.9.2.39).
   state.chatTreino = [];
   _chatPendente = null;
@@ -3992,6 +4016,7 @@ function _aplicarDecisaoTreino(label, motivo, origem) {
     origem: origem || 'usuario',
     em: new Date().toISOString()
   };
+  _dicaVista('agenda-treinar');
   saveState();
   closeModal();
   renderAgendaLinear();
@@ -4320,6 +4345,101 @@ function altSemNaAcademia(cid) {
   saveState();
   _altRender();
   toast('Não será mais sugerido');
+}
+
+// ═══ DICAS DE USO (v0.9.2.67) ═══
+// O tutorial de quem acabou de montar o treino. Não é um tour de uma vez só: cada dica aparece
+// dentro da tela na PRIMEIRA vez que a etapa acontece, porque o ciclo se espalha por dias
+// (escolher a série em casa, projetar, treinar e registrar na academia). O botão citado na dica
+// pisca até ser tocado. "Pular dicas" desliga todas; o Perfil religa, recomeçando do início.
+//
+// Estado em state.perfil.dicas = { desligadas, vistas: {id: true}, registrou }, sincronizado com
+// a conta: quem pulou no celular não vê de novo no computador. Sem esse objeto (quem já usava o
+// app antes da v67), as dicas valem só para quem ainda não tem treino no histórico. O valor é
+// CALCULADO, nunca gravado na abertura: gravar sem ação do usuário carimbaria uma edição falsa
+// (o problema de sincronização de 14/12/2026).
+function _dicasObj() {
+  var d = (state.perfil || {}).dicas || {};
+  return { desligadas: !!d.desligadas, vistas: Object.assign({}, d.vistas), registrou: !!d.registrou };
+}
+function _dicasAtivas() {
+  var d = (state.perfil || {}).dicas;
+  if (d) return !d.desligadas;
+  return !(state.history || []).length;
+}
+function _dicaJaVista(id) { var d = (state.perfil || {}).dicas; return !!(d && d.vistas && d.vistas[id]); }
+function _dicasGravar(d) { state.perfil = Object.assign({}, state.perfil, { dicas: d }); }
+// Marca uma dica como vista quando a pessoa faz o que ela pedia. Não grava: quem chama já grava.
+function _dicaVista(id) {
+  if (!_dicasAtivas()) return;
+  var d = _dicasObj(); d.vistas[id] = true; _dicasGravar(d);
+}
+function _dicasRender() {
+  renderAgendaLinear();
+  if (currentTab === 'biblioteca' || String(currentTab).indexOf('workout-') === 0) renderBiblioteca(currentTab);
+}
+function dicaEntendi(id) {
+  var d = _dicasObj(); d.vistas[id] = true; _dicasGravar(d);
+  saveState(); _dicasRender();
+}
+function dicasPular() {
+  var d = _dicasObj(); d.desligadas = true; _dicasGravar(d);
+  saveState(); _dicasRender();
+  toast('Dicas desligadas. Para religar: Perfil, DICAS DE USO.');
+}
+function dicasAlternar(ligar) {
+  _dicasGravar(ligar ? { desligadas: false, vistas: {}, registrou: false } : Object.assign(_dicasObj(), { desligadas: true }));
+  saveState(); _dicasRender();
+  toast(ligar ? 'Dicas ligadas: elas recomeçam do início' : 'Dicas desligadas');
+}
+function _dicaHTML(id, texto, extraClasse, ultima) {
+  return '<div class="dica' + (extraClasse ? ' ' + extraClasse : '') + '" role="note">' +
+    '<div class="dica-rot">DICA</div><div class="dica-txt">' + texto + '</div>' +
+    '<div class="dica-acoes">' + (ultima ? '' : '<button class="dica-pular" onclick="dicasPular()">Pular dicas</button>') +
+    '<button class="dica-ok" onclick="dicaEntendi(\'' + id + '\')">ENTENDI</button></div></div>';
+}
+// A dica do cartão do próximo treino, conforme o momento do ciclo. Uma de cada vez.
+//   onde: 'antesPainel' (acima da lista de exercícios) ou 'antesBotoes'
+//   alvo: o botão que pisca
+function _dicaDoCartao(dec, p) {
+  if (!_dicasAtivas()) return null;
+  var d = _dicasObj(), v = d.vistas;
+  var b = function(t) { return '<b>' + escHtml(t) + '</b>'; };
+  if (!dec) {
+    if (p.serie && !v['agenda-treinar']) return { id: 'agenda-treinar', onde: 'antesBotoes', alvo: 'treinar',
+      html: _dicaHTML('agenda-treinar', 'Comece por aqui. As séries se revezam numa fila, sempre na mesma ordem. Toque em ' +
+        b('TREINAR ' + p.label) + ' para fazer a série da vez, ou em ' + b('ESCOLHER OUTRA') + ' se hoje preferir outra.') };
+    if (d.registrou && !v['pos-registro']) return { id: 'pos-registro', onde: 'antesBotoes', alvo: null,
+      html: _dicaHTML('pos-registro', 'Treino salvo! A fila andou' + (p.label ? ' e agora é a vez da ' + b(p.label) : '') + '. ' +
+        'O ciclo é sempre o mesmo: escolher a série, projetar, treinar e registrar. Na Biblioteca ficam os exercícios de cada série; ' +
+        'no Perfil, os dados que a IA usa para montar os treinos.', '', true) };
+    return null;
+  }
+  var tp = dec.treino;
+  var projetando = state._projecaoPendente && state._projecaoPendente.label === dec.label;
+  if (projetando) return null;
+  if (!tp) {
+    if (v['agenda-projetar']) return null;
+    return { id: 'agenda-projetar', onde: 'antesBotoes', alvo: 'projetar',
+      html: _dicaHTML('agenda-projetar', 'Agora toque em ' + b('PROJETAR TREINO') + '. A IA escolhe os exercícios de hoje dentro da série ' +
+        escHtml(dec.label) + ', com séries, repetições e descanso. Leva alguns segundos.') };
+  }
+  var algumFeito = (tp.exercicios || []).some(function(x) { return x && x.status === 'done'; });
+  if (algumFeito && !v['proj-registrar']) return { id: 'proj-registrar', onde: 'antesBotoes', alvo: 'registrar',
+    html: _dicaHTML('proj-registrar', 'Terminou? Toque em ' + b('REGISTRAR ' + dec.label) + ' para salvar o treino. ' +
+      'As cargas que você anotou viram a referência das próximas projeções.') };
+  if (!algumFeito && !v['proj-usar']) return { id: 'proj-usar', onde: 'antesPainel', alvo: null,
+    html: _dicaHTML('proj-usar', 'Este é o seu treino de hoje.' +
+      '<br>• Toque no ' + b('nome') + ' de um exercício para ver o desenho e como fazer.' +
+      '<br>• No campo do meio, anote a ' + b('carga') + ' que usou. Onde estiver "a testar", comece leve e suba até o peso em que sobram 2 ou 3 repetições.' +
+      '<br>• No quadrado da direita, marque ' + b('✓') + ' o que fez.' +
+      '<br>• Dúvidas ou trocas: pergunte no chat aqui embaixo.') };
+  return null;
+}
+function _dicaBibliotecaHTML() {
+  if (!_dicasAtivas() || _dicaJaVista('biblioteca')) return '';
+  return _dicaHTML('biblioteca', 'Aqui ficam as séries do seu treino e os exercícios de cada uma: é o repertório de onde a IA ' +
+    'escolhe o treino do dia. Use <b>+ EXERCÍCIO</b> para acrescentar e a seta <b>▾</b> de um exercício para ver anotações ou removê-lo.', 'dica-bib');
 }
 
 // ═══ ONBOARDING (v0.9.2.65) ═══
@@ -4756,11 +4876,14 @@ function _obConfirmar() {
   p.onboarding = { nivel: r.nivel, dias: r.dias, local: r.local, divisao: m.divisao, explicacao: m.explicacao,
     treinoAnterior: (r.atual || '').trim(), naoEncontrados: m.naoEncontrados || [], em: new Date().toISOString() };
   delete p.configTreino;   // a fila padrão (todas as séries, Core como complementar) passa a valer
+  // Dicas de uso (v0.9.2.67): quem acabou de montar o treino começa com elas ligadas, e a Agenda
+  // é onde está o próximo passo (a Biblioteca deixava a pessoa sem saber o que fazer).
+  if (!p.dicas) p.dicas = { desligadas: false, vistas: {}, registrou: false };
   state.perfil = p;
   saveState();
   closeModal();
   renderTabs();
-  switchTab('biblioteca');
+  switchTab('agenda');
   toast('Treino montado: ' + m.series.length + ' séries');
 }
 
@@ -5642,12 +5765,14 @@ function renderProximoTreino() {
   var linha = function(cor, txt) {
     return '<span style="font-family:DM Mono,monospace;font-size:10px;color:' + cor + '">' + txt + '</span>';
   };
-  var acao = function(fn, txt, cor) {
-    return '<button class="agenda-action-btn" style="flex:1;min-width:132px' +
+  var acao = function(fn, txt, cor, alvo) {
+    return '<button class="agenda-action-btn' + (alvo ? ' dica-alvo' : '') + '" style="flex:1;min-width:132px' +
       (cor ? ';border-color:' + cor + ';color:' + cor : '') + '" onclick="' + fn + '">' + txt + '</button>';
   };
 
   var rodape = '', botoes = '', titulo = '';
+  var dica = _dicaDoCartao(dec && serieDec ? dec : null, p);
+  var alvo = function(nome) { return !!(dica && dica.alvo === nome); };
 
   if (dec && serieDec) {
     titulo = '<span class="agenda-dia-serie">' + escHtml(dec.label + ' \u2014 ' + (serieDec.name || '')) + '</span>';
@@ -5661,10 +5786,10 @@ function renderProximoTreino() {
     if (tp) rodape += linha('var(--accent)', '\u25b8 ' + escHtml(tp.foco || 'Treino projetado'));
     if (projetando) rodape += linha('var(--accent)', '\u23f3 Projetando no servidor \u2014 pode bloquear o celular ou fechar o app.');
     botoes =
-      acao('abrirRegistroTreino()', '\u2b24 REGISTRAR ' + escHtml(dec.label)) +
+      acao('abrirRegistroTreino()', '\u2b24 REGISTRAR ' + escHtml(dec.label), '', alvo('registrar')) +
       (projetando ? '<button class="agenda-action-btn" disabled style="flex:1;min-width:132px;opacity:.6">\u23f3 PROJETANDO\u2026</button>'
           : tp ? acao('projetarTreino()', '\u21ba REPROJETAR', 'var(--accent)')
-          : acao('projetarTreino()', '\u2726 PROJETAR TREINO', 'var(--accent)')) +
+          : acao('projetarTreino()', '\u2726 PROJETAR TREINO', 'var(--accent)', alvo('projetar'))) +
       acao('trocarSerieTreino()', '\u21c4 TROCAR S\u00c9RIE', 'var(--muted)');
   } else {
     // EM ABERTO. A série da vez pela fila vira o botão principal (v0.9.2.66): nos 30 treinos até
@@ -5684,7 +5809,7 @@ function renderProximoTreino() {
     // O botão principal ocupa a linha inteira e quebra o texto: nomes de série como
     // "PEITO / OMBROS / TRÍCEPS" não cabem em meia largura.
     botoes = (p.serie
-      ? '<button class="agenda-action-btn" style="flex:1 1 100%;min-height:42px;white-space:normal;font-size:12px;' +
+      ? '<button class="agenda-action-btn' + (alvo('treinar') ? ' dica-alvo' : '') + '" style="flex:1 1 100%;min-height:42px;white-space:normal;font-size:12px;' +
           'border-color:var(--accent);color:var(--accent);background:rgba(232,255,60,.07)" ' +
           'onclick="_aplicarDecisaoTreino(\'' + p.label + '\',\'\',\'usuario\')">' +
           '\u25b6 TREINAR ' + escHtml(p.label + (p.serie.name ? ' \u2014 ' + p.serie.name : '')) + '</button>' +
@@ -5711,7 +5836,9 @@ function renderProximoTreino() {
         '</span>' : '') +
       '</div>' +
       '<div style="padding:0 16px 12px;display:flex;flex-direction:column;gap:3px">' + rodape + '</div>' +
+      (dica && dica.onde === 'antesPainel' ? dica.html : '') +
       _painelProjecao(dec) +
+      (dica && dica.onde === 'antesBotoes' ? dica.html : '') +
       '<div style="padding:0 16px 14px;display:flex;gap:8px;flex-wrap:wrap">' + botoes + '</div>' +
       _painelChatTreino(dec) +
     '</div>';
@@ -6337,6 +6464,7 @@ async function projetarTreino() {
   var pedido = { model: _modelo('analise'), max_tokens: 8000,
                  output_config: { effort: ESFORCO_PROJECAO, format: { type: 'json_schema', schema: SCHEMA_PROJECAO } },
                  system: getPLANO_SYSTEM(), messages: [{ role: 'user', content: msg }] };
+  _dicaVista('agenda-projetar');   // gravada junto com a projeção
 
   // No servidor quando há sessão: a chamada sobrevive a celular bloqueado e app fechado.
   // Sem sessão (ou se a função falhar ao receber o pedido), o caminho direto de antes.
