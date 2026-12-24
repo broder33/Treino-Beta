@@ -1171,7 +1171,7 @@ var _HOST_CLAUDE = !!(window.claude && typeof window.claude.use === 'function');
   <div class="header-brand">
     <div class="logo">TREINO</div>
     <div class="header-meta">
-      <span class="header-version">v0.9.2.65</span>
+      <span class="header-version">v0.9.2.66</span>
       <span id="dbStamp" title="Última atualização dos dados">⟳ —</span>
     </div>
   </div>
@@ -3053,7 +3053,7 @@ function buildPerfilTexto() {
 }
 
 
-// System prompt de AVALIAR e PROJETAR (v0.9.2.46). Até a v45 ele carregava, depois das séries,
+// System prompt da PROJEÇÃO (v0.9.2.46; até a v0.9.2.65 servia também ao AVALIAR, que saiu). Até a v45 ele carregava, depois das séries,
 // o manual do chat geral antigo: "capacidades" (responder em texto, JSON de modificações da
 // Biblioteca, orientação de pedal), regra de formato e o protocolo de pedir dados por JSON
 // ({"tool":"get_historico"}). Nenhum dos dois pedidos usa nada disso — cada um diz o formato que
@@ -4021,9 +4021,7 @@ function limparDecisaoTreino() {
 }
 
 // Escolha manual — o caminho de "quero treinar pernas mesmo sabendo que estão fadigadas".
-// Existe independente da avaliação: forçar não pode depender de pedir opinião antes.
 function abrirEscolhaSerie() {
-  _sugestaoPendente = null;   // escolher outra abandona a sugestão; não deve sobreviver ao modal
   var series = (state.series || []).filter(function(x) { return x.id !== 'score'; });
   if (!series.length) { toast('Nenhuma série configurada'); return; }
   var rot = null;
@@ -4043,92 +4041,6 @@ function abrirEscolhaSerie() {
         (daVez ? '<span style="font-family:DM Mono,monospace;font-size:9px;color:var(--muted)">É A VEZ PELA ORDEM</span>' : '') +
         '</button>';
     }).join('') + '</div>';
-  var cb = document.getElementById('modal-confirm');
-  if (cb) cb.style.display = 'none';
-  modalCallback = null;
-  document.getElementById('modal').classList.add('open');
-}
-
-// Avaliação pela IA. Pede UM json e nada mais; o motivo aparece na confirmação, para a escolha
-// ser informada em vez de obedecida.
-async function avaliarProximoTreino() {
-  var series = (state.series || []).filter(function(x) { return x.id !== 'score'; });
-  if (!series.length) { toast('Nenhuma série configurada'); return; }
-
-  var rot = '';
-  try { var p = _proximoTreino(); rot = p.label || ''; } catch (e) {}
-
-  var ctx = _contextoTreino();
-
-  var msg = 'Avalie qual deve ser o PRÓXIMO TREINO e responda SOMENTE com este JSON, sem markdown:\n' +
-    '{"proximoTreino":{"serie":"X","motivo":"uma ou duas frases"}}\n\n' +
-    'Séries possíveis: ' + series.map(function(x) { return x.label + ' (' + (x.name || '') + ')'; }).join(', ') + '.\n' +
-    (rot ? 'Pela ordem da fila, a vez é da ' + rot + ' — mas a ordem é apenas um dos critérios.\n' : '') +
-    'Considere: há quantos dias cada série não acontece, a cadência de treino, o pedal de hoje e as ' +
-    'restrições do perfil. ' +
-    'O motivo deve citar os números que sustentam a escolha.' +
-    (ctx ? '\n\n' + ctx : '');
-
-  toast('Avaliando…');
-  try {
-    var resp = await _fetchAnthropic({
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-api-key': getApiKey(),
-                 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
-      body: JSON.stringify({ model: _modelo('rapido'), max_tokens: 2000,
-                             system: getPLANO_SYSTEM(), messages: [{ role: 'user', content: msg }] })
-    });
-    var data = await resp.json();
-    var txt = _textoResposta(data) || '';
-    var lim = txt.replace(/```json|```/g, '').trim();
-    var obj = null;
-    try { obj = JSON.parse(lim); } catch (e) {
-      var m = lim.match(/\{[\s\S]*\}/);
-      if (m) { try { obj = JSON.parse(m[0]); } catch (e2) {} }
-    }
-    var pt = obj && obj.proximoTreino;
-    if (!pt || !pt.serie) { toast(_motivoFalhaAPI(data) ? 'Falha na IA: ' + _motivoFalhaAPI(data) : 'Não consegui interpretar a avaliação'); return; }
-    var alvo = series.find(function(x) { return x.label === String(pt.serie).toUpperCase(); });
-    if (!alvo) { toast('Série sugerida não existe: ' + pt.serie); return; }
-    _confirmarSugestao(alvo, pt.motivo || '');
-  } catch (e) {
-    toast('Erro ao avaliar: ' + (e && e.message ? e.message : 'desconhecido'));
-  }
-}
-
-// A sugestao viaja por VARIAVEL, nunca por atributo HTML (v0.9.1.99).
-// O botao APLICAR era montado com JSON.stringify(motivo) dentro de onclick="...". JSON.stringify
-// devolve o texto ENTRE ASPAS DUPLAS, e o atributo tambem e delimitado por aspas duplas: a
-// primeira aspa do motivo fechava o atributo, o resto virava lixo de HTML e o handler ficava
-// cortado no meio — "Unexpected end of input". Quanto melhor escrita a justificativa, mais certo
-// o erro. Escapar melhor seria remendo: texto livre nao deve trafegar por atributo.
-var _sugestaoPendente = null;
-
-function _aplicarSugestaoPendente() {
-  if (!_sugestaoPendente) { toast('Sugestão expirada — avalie de novo'); return; }
-  _aplicarDecisaoTreino(_sugestaoPendente.label, _sugestaoPendente.motivo, 'ia');
-  _sugestaoPendente = null;
-}
-
-function _confirmarSugestao(serie, motivo) {
-  _sugestaoPendente = { label: serie.label, motivo: motivo || '' };
-  document.getElementById('modal-title').textContent = 'SUGESTÃO DA IA';
-  document.getElementById('modal-body').innerHTML =
-    '<div style="border:1px solid var(--accent);border-radius:10px;padding:12px;margin-bottom:12px">' +
-      '<div style="font-family:DM Mono,monospace;font-size:9px;letter-spacing:2px;color:var(--muted);margin-bottom:6px">SUGERIDO</div>' +
-      '<div style="font-family:Bebas Neue,sans-serif;font-size:22px;letter-spacing:1px;color:var(--accent)">' +
-        escHtml(serie.label + ' — ' + (serie.name || '')) + '</div>' +
-      (motivo ? '<div style="font-family:DM Sans,sans-serif;font-size:12px;color:var(--text);margin-top:8px;line-height:1.45">' +
-        escHtml(motivo) + '</div>' : '') +
-    '</div>' +
-    '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
-      '<button onclick="_aplicarSugestaoPendente()" ' +
-        'style="flex:1;min-width:130px;font-family:DM Mono,monospace;font-size:11px;padding:9px;border-radius:8px;' +
-        'border:1px solid var(--done);background:transparent;color:var(--done);cursor:pointer">\u2713 APLICAR</button>' +
-      '<button onclick="abrirEscolhaSerie()" ' +
-        'style="flex:1;min-width:130px;font-family:DM Mono,monospace;font-size:11px;padding:9px;border-radius:8px;' +
-        'border:1px solid var(--border);background:transparent;color:var(--muted);cursor:pointer">ESCOLHER OUTRA</button>' +
-    '</div>';
   var cb = document.getElementById('modal-confirm');
   if (cb) cb.style.display = 'none';
   modalCallback = null;
@@ -5326,7 +5238,7 @@ function _estadoProximoTreinoTexto(dec) {
   if (!dec) return 'PRÓXIMO TREINO: EM ABERTO (nenhuma série decidida ainda).';
   var s = (state.series || []).find(function(x) { return x.label === dec.label; });
   var l = ['PRÓXIMO TREINO: ' + dec.label + (s && s.name ? ' \u2014 ' + s.name : '') +
-           ' (' + (dec.origem === 'ia' ? 'sugerido pela avaliação' : 'escolhido pelo usuário') +
+           ' (' + (dec.origem === 'ia' ? 'sugerido pela IA' : 'escolhido pelo usuário') +
            (dec.motivo ? ': ' + dec.motivo : '') + ').'];
   if (dec.treino && dec.treino.exercicios) {
     l.push('Treino projetado' + (dec.treino.foco ? ' (foco: ' + dec.treino.foco + ')' : '') + ', na ordem de execução:');
@@ -5742,7 +5654,7 @@ function renderProximoTreino() {
     rodape =
       (dec.origem === 'ia' && dec.motivo
         ? linha('var(--muted)', '\u2726 ' + escHtml(dec.motivo))
-        : linha('var(--muted)', dec.origem === 'ia' ? 'Sugerido pela avaliação.' : 'Escolhido por você.')) +
+        : linha('var(--muted)', dec.origem === 'ia' ? 'Sugerido pela IA.' : 'Escolhido por você.')) +
       (cargaPedal ? linha('var(--bike-chuva)', '\ud83d\udeb2 ' + escHtml(cargaPedal)) : '');
     var tp = dec.treino;
     var projetando = state._projecaoPendente && state._projecaoPendente.label === dec.label;
@@ -5755,10 +5667,10 @@ function renderProximoTreino() {
           : acao('projetarTreino()', '\u2726 PROJETAR TREINO', 'var(--accent)')) +
       acao('trocarSerieTreino()', '\u21c4 TROCAR S\u00c9RIE', 'var(--muted)');
   } else {
-    // EM ABERTO. A ordem aparece como informacao, nunca como veredito.
+    // EM ABERTO. A série da vez pela fila vira o botão principal (v0.9.2.66): nos 30 treinos até
+    // 23/12/2026, 26 seguiram a ordem da fila. A linha "a vez seria de X" saiu porque o botão já diz.
     titulo = '<span class="agenda-dia-serie" style="color:var(--muted)">EM ABERTO</span>';
     rodape =
-      linha('var(--muted)', 'Pela ordem da fila, a vez seria de ' + escHtml(p.label || '\u2014') + '.') +
       (cargaPedal ? linha('var(--bike-chuva)', '\ud83d\udeb2 ' + escHtml(cargaPedal)) : '') +
       (p.diasSemPernas !== null && p.labelPernas
         ? linha('var(--partial)', escHtml(p.labelPernas) + ' h\u00e1 ' + p.diasSemPernas + ' dia' + (p.diasSemPernas === 1 ? '' : 's')) : '');
@@ -5767,9 +5679,17 @@ function renderProximoTreino() {
     // aberta quando o card era o único caminho, e ficou para trás quando a nova foi criada — e
     // ainda só aparecia no ramo EM ABERTO, como se registrar um pedal dependesse de não ter
     // série decidida. Duas portas para a mesma sala, uma delas intermitente.
-    botoes =
-      acao('avaliarProximoTreino()', '\u2726 AVALIAR', 'var(--accent)') +
-      acao('abrirEscolhaSerie()', 'ESCOLHER S\u00c9RIE');
+    // Sem AVALIAR (v0.9.2.66): a sugestão da IA ficou com o chat logo abaixo ("qual treino faço
+    // hoje?" → propor_serie), que faz o mesmo com conversa. O botão de um toque segue a fila.
+    // O botão principal ocupa a linha inteira e quebra o texto: nomes de série como
+    // "PEITO / OMBROS / TRÍCEPS" não cabem em meia largura.
+    botoes = (p.serie
+      ? '<button class="agenda-action-btn" style="flex:1 1 100%;min-height:42px;white-space:normal;font-size:12px;' +
+          'border-color:var(--accent);color:var(--accent);background:rgba(232,255,60,.07)" ' +
+          'onclick="_aplicarDecisaoTreino(\'' + p.label + '\',\'\',\'usuario\')">' +
+          '\u25b6 TREINAR ' + escHtml(p.label + (p.serie.name ? ' \u2014 ' + p.serie.name : '')) + '</button>' +
+        acao('abrirEscolhaSerie()', 'ESCOLHER OUTRA')
+      : acao('abrirEscolhaSerie()', 'ESCOLHER S\u00c9RIE', 'var(--accent)'));
   }
 
   rodape += (p.ultimo
