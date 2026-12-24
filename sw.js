@@ -1,7 +1,9 @@
-const CACHE_NAME = 'treino-v634';
+const CACHE_NAME = 'treino-v635';
 // Cache próprio das ilustrações (ex/*.webp): fica fora da troca de versão, para não baixar
 // tudo de novo a cada atualização do app. Se um desenho mudar, trocar o sufixo -v1.
-const CACHE_EX = 'treino-ex-v1';
+// v2 (v0.9.2.68): desenhos trocados (agachamentos, rosca inversa) e o de tríceps nas paralelas,
+// que estava vazio e ficou guardado assim nos aparelhos. Trocar o sufixo descarta o cache antigo.
+const CACHE_EX = 'treino-ex-v2';
 const INDEX_CACHE_KEY = './index.html';
 
 self.addEventListener('message', function(event) {
@@ -90,7 +92,8 @@ self.addEventListener('fetch', function(event) {
       caches.open(CACHE_EX).then(function(c) {
         return c.match(event.request).then(function(hit) {
           return hit || fetch(event.request).then(function(resp) {
-            if (resp && resp.ok) c.put(event.request, resp.clone());
+            // Arquivo vazio não entra no cache: ficaria preso no aparelho mesmo depois de corrigido.
+            if (resp && resp.ok && resp.headers.get('content-length') !== '0') c.put(event.request, resp.clone());
             return resp;
           });
         });
