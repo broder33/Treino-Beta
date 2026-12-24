@@ -13,7 +13,127 @@
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
 <script>
-if (window.supabase) window._supabaseCreateClient = window.supabase.createClient;
+// Dentro do Claude a rede externa é bloqueada: sem Supabase (sem login e sem sincronização).
+if (window.supabase && !window.claude) window._supabaseCreateClient = window.supabase.createClient;
+// ═══ PONTE PARA O CLAUDE (v0.9.2.65) ═══
+// Dentro do Claude (o app publicado como artefato no claude.ai), não há chave de API: as chamadas
+// usam a conta Claude de quem está vendo, pela capacidade `sample` do artefato. Esta ponte
+// intercepta o fetch para api.anthropic.com e responde no formato da API, então nenhuma função de
+// IA do app precisa saber onde está rodando. No GitHub Pages `window.claude` não existe e nada
+// aqui é ativado.
+//   - saída estruturada (json_schema): o esquema vai no texto do pedido e a resposta é validada
+//     por quem chamou, como já é (o enum de exercícios, por exemplo, é conferido na conversão);
+//   - streaming: a resposta é devolvida como eventos SSE, no formato que o chat lê;
+//   - ferramentas do chat: rodam dentro da própria chamada (`tools` do sample), com o mesmo
+//     executor do app; a rodada que o app faria vira uma só.
+var _HOST_CLAUDE = !!(window.claude && typeof window.claude.use === 'function');
+(function() {
+  if (!_HOST_CLAUDE) return;
+  var samplePromessa = null;
+  var obterSample = function() { return samplePromessa || (samplePromessa = window.claude.use('sample')); };
+  var textoDe = function(c) {
+    if (typeof c === 'string') return c;
+    return (Array.isArray(c) ? c : []).map(function(b) {
+      if (!b) return '';
+      if (b.type === 'text') return b.text || '';
+      if (b.type === 'tool_result') return '[resultado de ferramenta] ' + (typeof b.content === 'string' ? b.content : textoDe(b.content));
+      return '';
+    }).filter(Boolean).join('\n\n');
+  };
+  var respostaJSON = function(status, obj) {
+    return new Response(JSON.stringify(obj), { status: status, headers: { 'content-type': 'application/json' } });
+  };
+  var erroAPI = function(e) {
+    var code = (e && e.code) || 'upstream_error';
+    var mapa = {
+      not_granted: [403, 'permission_error', 'O uso do Claude não foi autorizado neste artefato.'],
+      sampling_disabled: [403, 'permission_error', 'O Claude não está disponível nesta conta.'],
+      rate_limited: [429, 'rate_limit_error', 'Limite de uso do Claude atingido. Tente mais tarde.'],
+      session_expired: [401, 'authentication_error', 'Sessão do Claude expirada. Entre de novo.'],
+      cancelled: [499, 'cancelled', 'Cancelado.']
+    };
+    var m = mapa[code] || [500, 'api_error', 'Falha no Claude (' + code + ')' + (e && e.message ? ': ' + e.message : '')];
+    return respostaJSON(m[0], { type: 'error', error: { type: m[1], message: m[2] } });
+  };
+  var fetchOriginal = window.fetch.bind(window);
+  window.fetch = async function(url, opcoes) {
+    var u = typeof url === 'string' ? url : (url && url.url) || '';
+    if (u.indexOf('https://api.anthropic.com/v1/messages') !== 0) return fetchOriginal(url, opcoes);
+    var body = {};
+    try { body = JSON.parse((opcoes && opcoes.body) || '{}'); } catch (e) {}
+    var sample = await obterSample();
+    if (!sample) return respostaJSON(403, { type: 'error', error: { type: 'permission_error', message: 'O Claude não está disponível nesta visualização.' } });
+
+    // Sem system no sample: as instruções viram o primeiro turno do usuário.
+    var turnos = [];
+    var sys = textoDe(body.system);
+    if (sys) turnos.push({ role: 'user', content: 'INSTRUÇÕES (papel de sistema):\n\n' + sys });
+    (body.messages || []).forEach(function(m) {
+      var t = textoDe(m.content);
+      if (t) turnos.push({ role: m.role === 'assistant' ? 'assistant' : 'user', content: t });
+    });
+    if (!turnos.length || turnos[turnos.length - 1].role !== 'user') turnos.push({ role: 'user', content: 'Continue.' });
+    var esquema = body.output_config && body.output_config.format && body.output_config.format.schema;
+    if (esquema) {
+      turnos[turnos.length - 1] = { role: 'user', content: turnos[turnos.length - 1].content +
+        '\n\nResponda SOMENTE com um JSON que obedeça exatamente a este JSON Schema (valores de "enum" são os únicos permitidos):\n' +
+        JSON.stringify(esquema) };
+    }
+    var opts = { modelTier: /opus/.test(body.model || '') ? 'complex' : 'default', cache: false };
+    var esforco = body.output_config && body.output_config.effort;
+    if (esforco === 'low' || esforco === 'medium' || esforco === 'high') opts.effort = esforco;
+    if (opcoes && opcoes.signal) opts.signal = opcoes.signal;
+    var usarFerramentas = Array.isArray(body.tools) && body.tools.length && !(body.tool_choice && body.tool_choice.type === 'none') &&
+      typeof _chatExecutarFerramenta === 'function';
+    if (usarFerramentas) {
+      var lim = await sample.limits().catch(function() { return null; });
+      if (lim && lim.tools) {
+        delete opts.cache;   // chamadas com ferramentas não aceitam cache
+        opts.tools = body.tools.slice(0, lim.tools.maxCount || body.tools.length).map(function(t) {
+          return { name: t.name, description: String(t.description || t.name).slice(0, 1000), inputSchema: t.input_schema || { type: 'object' },
+            execute: function(input) {
+              var x = _chatExecutarFerramenta(t.name, input || {});
+              if (x && x.erro) throw new Error(x.texto || 'erro');
+              return (x && x.texto) || '';
+            } };
+        });
+      }
+    }
+    var modelo = body.model || 'claude';
+    if (!body.stream) {
+      try {
+        var r = await sample(turnos, opts);
+        var txt = r.text;
+        if (esquema) {   // tira cerca de markdown ou texto em volta do JSON
+          var lim2 = txt.replace(/```json|```/g, '').trim(), i = lim2.indexOf('{'), j = lim2.lastIndexOf('}');
+          if (i >= 0 && j > i) txt = lim2.slice(i, j + 1);
+        }
+        return respostaJSON(200, { type: 'message', model: modelo, content: [{ type: 'text', text: txt }],
+          stop_reason: r.truncated ? 'max_tokens' : 'end_turn', usage: { input_tokens: 0, output_tokens: 0 } });
+      } catch (e) { return erroAPI(e); }
+    }
+    // Streaming: eventos SSE no formato da API.
+    var enc = new TextEncoder();
+    var corpo = new ReadableStream({
+      start: function(ctl) {
+        var ev = function(o) { ctl.enqueue(enc.encode('event: ' + o.type + '\ndata: ' + JSON.stringify(o) + '\n\n')); };
+        ev({ type: 'message_start', message: { model: modelo, usage: { input_tokens: 0 } } });
+        ev({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } });
+        opts.onText = function(up) { ev({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: up.delta } }); };
+        sample(turnos, opts).then(function(r) {
+          ev({ type: 'content_block_stop', index: 0 });
+          ev({ type: 'message_delta', delta: { stop_reason: r.truncated ? 'max_tokens' : 'end_turn' }, usage: { output_tokens: 0 } });
+          ev({ type: 'message_stop' });
+          ctl.close();
+        }).catch(function(e) {
+          ev({ type: 'error', error: { type: (e && e.code) || 'api_error', message: (e && e.message) || 'falha no Claude' } });
+          ctl.close();
+        });
+      }
+    });
+    return new Response(corpo, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+  };
+})();
 </script>
 <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Barlow+Condensed:wght@600;700&family=DM+Mono:wght@300;400;500&family=DM+Sans:wght@300;400;600&display=swap" rel="stylesheet">
 <style>
@@ -984,6 +1104,39 @@ if (window.supabase) window._supabaseCreateClient = window.supabase.createClient
   .alt-item { display: flex; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--border); }
   .alt-img { width: 84px; height: 84px; flex-shrink: 0; border-radius: 8px; background: var(--surface2); object-fit: cover; object-position: 100% 50%; }
   .ficha-topo { padding-bottom: 4px; }
+  .ob { display: flex; flex-direction: column; gap: 10px; }
+  .ob-txt { font-family: DM Sans, sans-serif; font-size: 14px; color: var(--muted); line-height: 1.55; margin: 0; }
+  .ob-passo { font-family: DM Mono, monospace; font-size: 10px; letter-spacing: 1px; color: var(--muted); }
+  .ob-perg { font-family: DM Sans, sans-serif; font-size: 18px; color: var(--text); margin: 2px 0 4px; }
+  .ob-op { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; width: 100%; min-height: 52px; padding: 12px 14px;
+    border-radius: 10px; border: 1px solid var(--border); background: var(--surface2); color: var(--text); text-align: left; cursor: pointer; }
+  .ob-op.sel { border-color: var(--accent); }
+  .ob-op-t { font-family: DM Sans, sans-serif; font-size: 15px; }
+  .ob-op-s { font-family: DM Sans, sans-serif; font-size: 12px; color: var(--muted); }
+  .ob-dias { display: flex; gap: 8px; }
+  .ob-dia { align-items: center; justify-content: center; font-family: DM Mono, monospace; font-size: 18px; padding: 0; }
+  .ob-lab { font-family: DM Mono, monospace; font-size: 10px; letter-spacing: 1px; color: var(--muted); margin-top: 6px; }
+  .ob-principal { min-height: 48px; border-radius: 10px; border: none; background: var(--accent); color: #000; font-family: DM Mono, monospace;
+    font-size: 13px; letter-spacing: 1px; cursor: pointer; margin-top: 6px; }
+  .ob-voltar { align-self: flex-start; background: none; border: none; color: var(--muted); font-family: DM Mono, monospace; font-size: 12px; cursor: pointer; padding: 6px 0; }
+  .ob-serie { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+  .ob-serie-t { font-family: DM Mono, monospace; font-size: 11px; letter-spacing: 1px; color: var(--accent); margin-bottom: 6px; }
+  .ob-ex { display: flex; gap: 10px; align-items: center; padding: 4px 0; font-family: DM Sans, sans-serif; font-size: 13px; color: var(--text); }
+  .ob-ex img, .ob-ex-sem { width: 56px; height: 56px; flex-shrink: 0; border-radius: 6px; background: var(--surface2); object-fit: cover; object-position: 100% 50%; }
+  .ob-ex small { color: var(--muted); font-family: DM Mono, monospace; font-size: 10px; }
+  .ob-principal:disabled { opacity: .4; cursor: default; }
+  .ob-link { align-self: flex-start; background: none; border: none; color: var(--accent3); font-family: DM Sans, sans-serif; font-size: 13px; text-decoration: underline; cursor: pointer; padding: 4px 0; }
+  .ob-cont { align-self: flex-end; font-family: DM Mono, monospace; font-size: 10px; color: var(--muted); margin-top: -6px; }
+  .ob-erro { font-family: DM Sans, sans-serif; font-size: 13px; color: var(--danger, #ff6b6b); line-height: 1.5; }
+  .ob-dia { min-width: 0; }
+  .ob-carregando { display: flex; justify-content: center; padding: 24px 0 8px; }
+  .ob-spin { width: 36px; height: 36px; border-radius: 50%; border: 3px solid var(--border); border-top-color: var(--accent); animation: ob-gira .9s linear infinite; }
+  @keyframes ob-gira { to { transform: rotate(360deg); } }
+  .ob-linha { display: flex; gap: 8px; }
+  .ob-campo { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+  .ob-campo .modal-input { width: 100%; box-sizing: border-box; }
+  .ob-sx { align-items: center; justify-content: center; min-height: 44px; padding: 8px 6px; font-family: DM Sans, sans-serif; font-size: 13px; }
+  .ob-boasvindas { padding: 16px; border: 1px solid var(--accent); border-radius: 12px; display: flex; flex-direction: column; gap: 10px; }
   .ficha-ilu { display: block; width: 100%; max-width: 420px; aspect-ratio: 2 / 1; margin: 0 auto 8px; border-radius: 10px; background: var(--surface2); }
   .ficha-video { font-size: 12px; }
   .ficha-credito { font-family: DM Mono, monospace; font-size: 9px; color: var(--muted); margin-top: 14px; line-height: 1.5; }
@@ -1018,7 +1171,7 @@ if (window.supabase) window._supabaseCreateClient = window.supabase.createClient
   <div class="header-brand">
     <div class="logo">TREINO</div>
     <div class="header-meta">
-      <span class="header-version">v0.9.2.64</span>
+      <span class="header-version">v0.9.2.65</span>
       <span id="dbStamp" title="Última atualização dos dados">⟳ —</span>
     </div>
   </div>
@@ -1070,6 +1223,7 @@ if (window.supabase) window._supabaseCreateClient = window.supabase.createClient
         <div class="perfil-field"><label>Peso atual (kg)</label><input type="number" id="pf-peso" placeholder="Ex: 65" oninput="savePerfil()"></div>
         <div class="perfil-field"><label>Idade</label><input type="number" id="pf-idade" placeholder="Ex: 25" oninput="savePerfil()"></div>
         <div class="perfil-field"><label>Peso objetivo (kg)</label><input type="number" id="pf-pesoobj" placeholder="Ex: 60" oninput="savePerfil()"></div>
+        <div class="perfil-field"><label>Sexo</label><select id="pf-sexo" onchange="savePerfil()"><option value="">Prefiro não dizer</option><option value="feminino">Feminino</option><option value="masculino">Masculino</option></select></div>
       </div>
     </div>
 
@@ -1131,6 +1285,12 @@ if (window.supabase) window._supabaseCreateClient = window.supabase.createClient
         <div id="config-complementares" style="display:flex;flex-direction:column;gap:6px;margin-top:8px"></div>
       </div>
 
+    </div>
+
+    <div class="perfil-section" id="perfil-host" style="display:none">
+      <div class="perfil-section-title">CÓPIA DE TESTE</div>
+      <div style="font-family:DM Sans,sans-serif;font-size:13px;color:var(--muted);line-height:1.5;margin-bottom:10px">Esta cópia roda dentro do Claude, com dados só deste navegador. Recomeçar apaga tudo dela para refazer o onboarding; o app de verdade não é afetado.</div>
+      <button class="ob-principal" style="width:100%;margin-top:0;background:transparent;color:var(--danger);border:1px solid var(--danger)" onclick="_hostRecomecar()">RECOMEÇAR DO ZERO</button>
     </div>
 
     <div class="perfil-section">
@@ -2044,7 +2204,9 @@ function renderBiblioteca(activeId) {
     bNova.onclick = function() { openAddSerie(); };
     bibTabs.appendChild(bNova);
     bibContent.innerHTML = '<div style="padding:24px 4px;font-family:DM Sans,sans-serif;font-size:14px;color:var(--muted);line-height:1.6">' +
-      'Sua Biblioteca ainda está vazia. Crie uma série (por exemplo, A — Peito e Tríceps) e acrescente os exercícios do catálogo.</div>';
+      'Sua Biblioteca ainda está vazia. A IA pode montar o seu treino a partir de algumas perguntas.' +
+      '<button class="ob-principal" style="display:block;width:100%;margin-top:14px" onclick="onboardingAbrir()">MONTAR MEU TREINO</button>' +
+      '<div style="margin-top:10px;font-size:12px">Ou crie as séries à mão em "+ SÉRIE".</div></div>';
     return;
   }
 
@@ -2197,7 +2359,7 @@ function _aplicarModulosPerfil() {
 }
 
 var DEFAULT_PERFIL = {
-  altura: '', peso: '', idade: '', pesoobj: '',
+  altura: '', peso: '', idade: '', pesoobj: '', sexo: '',
   objetivos: '', prioridades: '', dias: '', fds: '', estilo: '', aerobico: '',
   bikeModelo: '', bikeGps: '', bikeRides: '', bikeDuracao: '',
   bikeObjetivo: '', bikeTiming: 'flexivel', bikeObs: '',
@@ -2205,7 +2367,8 @@ var DEFAULT_PERFIL = {
 };
 
 function getApiKey() {
-  return localStorage.getItem('anthropic_api_key') || '';
+  // No Claude (artefato) a IA usa a conta Claude de quem vê: ver PONTE PARA O CLAUDE.
+  return localStorage.getItem('anthropic_api_key') || (_HOST_CLAUDE ? 'claude' : '');
 }
 
 // ═══ MODELOS DA API (v0.9.2.37) ═══
@@ -2367,12 +2530,26 @@ function renderTokenUsage() {
       total.toFixed(3) + (semPreco ? ' + modelos sem preço' : '') + '</span></div>' : '');
 }
 
+// Só na cópia de teste dentro do Claude: volta ao estado de um aparelho novo, para refazer o onboarding.
+function _hostRecomecar() {
+  if (!_HOST_CLAUDE) return;
+  openModal('RECOMEÇAR DO ZERO', [{ type: 'hidden', label: 'Apaga a Biblioteca, o histórico e o Perfil desta cópia de teste. O app de verdade não é afetado.' }], function() {
+    state = JSON.parse(JSON.stringify(DEFAULT_DATA));
+    saveState();
+    closeModal();
+    renderTabs();
+    switchTab('agenda');
+    toast('Cópia de teste zerada');
+  });
+}
 function loadPerfil() {
+  var ph = document.getElementById('perfil-host');
+  if (ph) ph.style.display = _HOST_CLAUDE ? '' : 'none';
   _aplicarModulosPerfil();
   _renderChaveSalva();
   renderTokenUsage();
   var p = state.perfil || DEFAULT_PERFIL;
-  ['altura','peso','idade','pesoobj','objetivos','prioridades','dias','estilo','aerobico','lesoes','obs'].forEach(function(k) {
+  ['altura','peso','idade','pesoobj','sexo','objetivos','prioridades','dias','estilo','aerobico','lesoes','obs'].forEach(function(k) {
     var el = document.getElementById('pf-' + k);
     if (el) el.value = p[k] || '';
   });
@@ -2623,6 +2800,7 @@ function savePerfil() {
     peso: document.getElementById('pf-peso').value,
     idade: document.getElementById('pf-idade').value,
     pesoobj: document.getElementById('pf-pesoobj').value,
+    sexo: document.getElementById('pf-sexo') ? document.getElementById('pf-sexo').value : '',
     objetivos: document.getElementById('pf-objetivos').value,
     prioridades: document.getElementById('pf-prioridades').value,
     dias: document.getElementById('pf-dias').value,
@@ -2848,7 +3026,8 @@ function buildPerfilTexto() {
   // valores do próprio autor ("4 rides/semana", "1-2h") e acrescentava frases fixas — zonas de
   // treino, fim de semana, tendão patelar, regra de intensidade bike × musculação. A IA recebia
   // como dado do usuário o que ninguém tinha digitado.
-  var corpo = [p.altura ? p.altura + 'cm' : '', p.peso ? p.peso + 'kg' : '', p.idade ? p.idade + ' anos' : '']
+  var corpo = [p.sexo === 'feminino' ? 'Mulher' : p.sexo === 'masculino' ? 'Homem' : '',
+               p.altura ? p.altura + 'cm' : '', p.peso ? p.peso + 'kg' : '', p.idade ? p.idade + ' anos' : '']
     .filter(Boolean).join(', ');
   var metaBike = [p.bikeRides ? p.bikeRides + ' rides/semana' : '', p.bikeDuracao ? 'duração ' + p.bikeDuracao : '']
     .filter(Boolean).join(', ');
@@ -2856,6 +3035,7 @@ function buildPerfilTexto() {
   return 'PERFIL DO ATLETA:\n' +
     ((corpo || p.pesoobj) ? '- ' + corpo + (corpo && p.pesoobj ? '. ' : '') + (p.pesoobj ? 'Objetivo de peso: ' + p.pesoobj + 'kg' : '') + '\n' : '') +
     L('Objetivos: ', p.objetivos) +
+    L('Experiência: ', p.experiencia) +
     L('Prioridades musculares: ', p.prioridades) +
     ((p.dias || p.fds) ? '- ' + (p.dias ? 'Treina ' + p.dias + 'x/semana.' : '') + (p.dias && p.fds ? ' ' : '') + (p.fds ? 'Fins de semana: ' + p.fds : '') + '\n' : '') +
     L('Estilo: ', p.estilo) +
@@ -2863,13 +3043,13 @@ function buildPerfilTexto() {
     L('Lesões/restrições: ', p.lesoes) +
     L('Obs: ', p.obs) +
     _textoBio() +
-    '\nCICLISMO:\n' +
+    (_moduloBike() ? '\nCICLISMO:\n' +
     L('Bike: ', p.bikeModelo) +
     (p.bikeGps ? '- GPS: ' + p.bikeGps + ' (registra distância, tempo, velocidade média)\n' : '') +
     L('Meta: ', metaBike) +
     L('Objetivo ciclismo: ', p.bikeObjetivo) +
     '- Timing preferido: ' + (p.bikeTiming === 'manha' ? 'manhã' : p.bikeTiming === 'noite' ? 'noite' : 'flexível (manhã ou noite)') + '.\n' +
-    L('Obs ciclismo: ', p.bikeObs);
+    L('Obs ciclismo: ', p.bikeObs) : '');
 }
 
 
@@ -3536,6 +3716,12 @@ function _sincronizarBiblioteca(exercises) {
 // o catálogo entregava `atual: 27kg` de uma Biblioteca congelada antes daquela sessão.
 //
 // Só `status === 'done'` conta: um pulado herdou o valor exibido sem ter sido executado.
+// Carga "a testar" (v0.9.2.65): exercício novo, sem histórico nem carga cadastrada. A projeção não
+// inventa número para ele; a pessoa encontra a carga na primeira sessão e o registro exige anotá-la.
+var CARGA_A_TESTAR = 'a testar';
+function _semCarga(w) { return !String(w || '').trim() || /^(—|-|\?)$/.test(String(w).trim()); }
+function _cargaATestar(w) { return /^\s*a testar\s*$/i.test(String(w || '')); }
+
 function _cargaExecutada(nome) {
   var k = String(nome || '').trim().toLowerCase();
   if (!k) return null;
@@ -3564,6 +3750,12 @@ function _aplicarRegistroTreino() {
   if (!hm) { toast('Hora inválida — use hh:mm'); return; }
   var hh = parseInt(hm[1], 10), mi = parseInt(hm[2], 10);
   if (hh > 23 || mi > 59) { toast('Hora inválida'); return; }
+
+  // Carga a testar não entra no histórico: ela vira a referência de todas as projeções seguintes.
+  var semCarga = (r.exercicios || s.exercises || []).filter(function(ex, i) {
+    return r.marcados[i] && _cargaATestar(_projWeight(ex));
+  }).map(function(ex) { return ex.name; });
+  if (semCarga.length) { toast('Antes de registrar, anote no treino a carga que você usou em: ' + semCarga.join(', ')); return; }
 
   pushUndo('Registrar treino: ' + r.label);
 
@@ -4218,6 +4410,448 @@ function altSemNaAcademia(cid) {
   toast('Não será mais sugerido');
 }
 
+// ═══ ONBOARDING (v0.9.2.65) ═══
+// Primeira vez no app: chave da API, objetivos (texto livre), experiência (com um teste curto para
+// quem estiver em dúvida), dias por semana, onde treina e dores/lesões. Com as respostas, a IA
+// monta a Biblioteca escolhendo SÓ exercícios do catálogo, pelo código: a saída estruturada usa
+// um enum com os códigos disponíveis (equipamento do local e nível), então não há exercício
+// inventado nem nome que não case. Sem chave funcional não há onboarding: quem monta o treino é
+// a IA, e é ela também que projeta cada sessão depois.
+var ESFORCO_ONBOARDING = 'medium';
+var OB_OBJ_MAX = 300;
+var OB_NIVEIS = [
+  ['ini', 'Iniciante', 'Nunca treinei, ou estou há muito tempo sem treinar'],
+  ['int', 'Intermediário', 'Já treino, ou já tive uma experiência moderada de treino no passado'],
+  ['ava', 'Avançado', 'Treino há bastante tempo e me sinto familiarizado com os treinos']
+];
+// Teste para quem está em dúvida sobre o nível. Cada resposta leva à próxima pergunta ou a um nível.
+var OB_QUIZ = [
+  { p: 'Você já sabe quanto peso levanta nos exercícios que faz?',
+    s: 'Por exemplo: quantos quilos usa no leg press ou nos halteres do supino.', sim: 1, nao: 'ini' },
+  { p: 'Você treina com regularidade há mais de 2 anos, sem parar por meses seguidos?', s: '', sim: 2, nao: 'int' },
+  { p: 'Você ajusta o seu próprio treino e faz sem ajuda exercícios com barra, como agachamento livre e supino?',
+    s: 'Ajustar o treino: trocar exercícios, mudar séries e repetições, saber quando subir a carga.', sim: 'ava', nao: 'int' }
+];
+var OB_QUIZ_RES = {
+  ini: 'Quem ainda não sabe as próprias cargas começa pelo básico: aprender a execução e descobrir o peso certo de cada exercício.',
+  int: 'Você já conhece as suas cargas, mas ainda não tem tempo de treino ou autonomia de avançado.',
+  ava: 'Você treina há bastante tempo, conhece as suas cargas e ajusta o próprio treino.'
+};
+
+var OB_NIVEL_ORDEM = { ini: 0, int: 1, ava: 2 };
+function _obNivelOk(c, nivel) {
+  var max = nivel === 'ini' ? 0 : nivel === 'int' ? 1 : 2;
+  return (OB_NIVEL_ORDEM[c.nivel] || 0) <= max;
+}
+// Exercícios que a pessoa pode fazer: equipamento do local respondido, lista "não tem" da academia
+// (se já existir) e nível. Quem descreveu o treino que já faz não passa pelo filtro de nível: os
+// exercícios que ela citou entram mesmo que o catálogo os marque como mais avançados.
+function _obDisponiveis(r) {
+  var eq = (ACADEMIA_TIPOS[r.local] || ACADEMIA_TIPOS.completa).eq, sem = _academia().sem;
+  var comAtual = !!(r.atual && r.atual.trim());
+  return CATALOGO.exercicios.filter(function(c) {
+    return sem.indexOf(c.id) < 0 && (!eq || eq.indexOf(c.eq) >= 0) && (comAtual || _obNivelOk(c, r.nivel));
+  });
+}
+function _obSchema(ids) {
+  var ex = { type: 'object', additionalProperties: false, required: ['cid', 'sets', 'rest', 'weight'],
+    properties: { cid: { type: 'string', enum: ids }, sets: { type: 'string' }, rest: { type: 'string' }, weight: { type: 'string' } } };
+  return { type: 'object', additionalProperties: false, required: ['divisao', 'explicacao', 'series', 'core', 'naoEncontrados'],
+    properties: {
+      divisao: { type: 'string' }, explicacao: { type: 'string' },
+      naoEncontrados: { type: 'array', items: { type: 'string' } },
+      series: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['nome', 'exercicios'],
+        properties: { nome: { type: 'string' }, exercicios: { type: 'array', items: ex } } } },
+      core: { type: 'array', items: ex }
+    } };
+}
+function _obNivelTexto(nivel) {
+  var n = OB_NIVEIS.find(function(o) { return o[0] === nivel; });
+  return n ? n[1] + ' (' + n[2].charAt(0).toLowerCase() + n[2].slice(1) + ')' : '';
+}
+function _obSobreTexto(r) {
+  return [r.sexo === 'feminino' ? 'mulher' : r.sexo === 'masculino' ? 'homem' : '',
+    String(r.idade || '').trim() ? String(r.idade).trim() + ' anos' : '',
+    String(r.peso || '').trim() ? String(r.peso).trim() + ' kg' : '',
+    String(r.altura || '').trim() ? String(r.altura).trim() + ' cm' : ''].filter(Boolean).join(', ');
+}
+function _obPedido(r) {
+  var disp = _obDisponiveis(r), atual = (r.atual || '').trim();
+  var local = r.local === 'casa'
+    ? 'Em casa, só com pesos livres (halteres, barra, anilhas, elástico, kettlebell) e o peso do corpo'
+    : 'Academia completa' + (r.academia ? ' (' + r.academia + ')' : '');
+  var lista = disp.map(function(c) {
+    return c.id + ' | ' + c.nome + ' | ' + c.grupo + ' | ' + c.eq + ' | ' + c.tipo + ' | ' + c.nivel;
+  }).join('\n');
+  var msg = 'Monte a Biblioteca inicial de treinos desta pessoa, que acabou de começar a usar o app.\n\n' +
+    'RESPOSTAS DELA:\n' +
+    '- Objetivos, nas palavras dela: ' + r.objetivos.trim() + '\n' +
+    '- Sobre ela: ' + (_obSobreTexto(r) || 'não informou sexo, idade, peso nem altura') + '\n' +
+    '- Experiência: ' + _obNivelTexto(r.nivel) + '\n' +
+    '- Dias por semana que pretende treinar: ' + r.dias + '\n' +
+    '- Onde treina: ' + local + '\n' +
+    '- Dores, lesões ou restrições: ' + (r.lesoes.trim() || 'nenhuma informada') + '\n\n' +
+    (atual ? 'TREINO QUE ELA JÁ FAZ, nas palavras dela (entre as linhas ---):\n---\n' + atual + '\n---\n\n' : '') +
+    'COMO O APP FUNCIONA (isto define o formato da resposta):\n' +
+    '- A Biblioteca tem séries (A, B, C...). Elas se revezam numa fila, sempre na mesma ordem, sem ligação com o dia ' +
+    'da semana: o próximo treino é a série seguinte à última feita. Com mais séries do que dias por semana, cada série ' +
+    'demora mais de uma semana para voltar.\n' +
+    '- Cada série é o REPERTÓRIO daquele treino, não uma sessão fechada. Antes de cada sessão, a IA do app escolhe dentro ' +
+    'da série os exercícios do dia, as séries e a carga. Por isso cada série deve ter de 6 a 10 exercícios, na ordem em ' +
+    'que seriam executados (compostos antes dos isolados).\n' +
+    '- O Core é uma série à parte e complementar, que entra junto com qualquer treino. Devolva de 4 a 6 exercícios de ' +
+    'abdômen/lombar no campo "core" e não os coloque nas outras séries.\n' +
+    (atual
+      ? '- Carga ("weight"): só a que ela informou para aquele exercício, escrita como ela escreveu (ex.: 30kg, 3 pesos, ' +
+        '12kg cada lado). Exercício sem carga informada: "weight" vazio. A pessoa registra o que levantar e a IA calibra a partir daí.\n\n'
+      : '- As cargas ficam em aberto: a pessoa registra o que conseguiu levantar e a IA calibra a partir daí. "weight" sempre vazio.\n\n') +
+    'O QUE DECIDIR:\n' +
+    (atual
+      ? '- A divisão é a DELA: mantenha as mesmas séries, na mesma ordem e com os mesmos grupos musculares. Se ela parecer ' +
+        'desequilibrada para os dias por semana ou para os objetivos, mantenha assim mesmo e diga isso na explicação, em uma frase. ' +
+        'Se ela não deixou claro o que cada série trabalha, deduza pelos exercícios que citou.\n' +
+        '- Os exercícios que ela citou entram nas séries em que ela os faz, cada um com o código do catálogo de MESMO movimento ' +
+        'e equipamento (na dúvida entre variações, a mais comum). Séries e repetições: as que ela informou; sem informação, ' +
+        'decida você. Complete cada série com exercícios do catálogo até o tamanho de repertório.\n' +
+        '- "naoEncontrados": os exercícios que ela citou e que não têm equivalente na lista, com o nome que ela usou. ' +
+        'Não troque um exercício citado por outro diferente em silêncio.\n'
+      : '- A divisão: quantas séries e o que cada uma trabalha, a partir dos dias por semana, da experiência e dos objetivos. ' +
+        'Com poucos dias, cada série precisa cobrir mais grupos musculares.\n' +
+        '- Você não sabe o que ela consegue levantar. Prefira exercícios de carga AJUSTÁVEL (máquina, polia, halteres, barra, ' +
+        'smith), que podem começar leves e ser calibrados. Exercícios com o peso do corpo que exigem força relativa (barra fixa, ' +
+        'paralelas, flexão completa) não entram: use a versão assistida, na polia ou mais fácil (barra fixa assistida, puxada, ' +
+        'tríceps paralelas na máquina, flexão com joelhos apoiados ou inclinada). ' +
+        (r.local === 'casa' ? 'Em casa, onde o peso do corpo é a base, use as variações mais fáceis e progrida por elas. ' : '') + '\n' +
+        '- "naoEncontrados": lista vazia.\n') +
+    '- Os exercícios de cada série, escolhidos SÓ da lista abaixo, pelo código (cid). Respeite as dores e lesões ' +
+    'informadas: evite o que pode agravar e prefira variações seguras. Para iniciante, prefira exercícios simples de ' +
+    'aprender e de executar com segurança.\n' +
+    '- "sets" no formato 3x10-12 (ou 3x30s para isometria) e "rest" no formato 60-90s, coerentes com os objetivos e a experiência.\n' +
+    '- "nome" de cada série: curto, em maiúsculas, dizendo o que ela trabalha (ex.: PEITO / OMBROS / TRÍCEPS).\n' +
+    '- "divisao": nome curto da divisão. "explicacao": de 2 a 4 frases falando diretamente com a pessoa, em linguagem ' +
+    'simples e sem jargão, dizendo por que essa divisão e esse volume atendem aos objetivos dela.\n\n' +
+    'EXERCÍCIOS DISPONÍVEIS (cid | nome | grupo | equipamento | tipo | nível):\n' + lista;
+  return {
+    model: _modelo('analise'), max_tokens: 16000,
+    output_config: { effort: ESFORCO_ONBOARDING, format: { type: 'json_schema', schema: _obSchema(disp.map(function(c) { return c.id; })) } },
+    system: 'Você é um personal trainer experiente, integrado a um app de treino. Responda em português do Brasil.',
+    messages: [{ role: 'user', content: msg }]
+  };
+}
+// Converte a resposta da IA em séries da Biblioteca. Puro: não mexe no state.
+function _obConverter(obj, r) {
+  var idx = _catIndice().porId, disp = {};
+  _obDisponiveis(r).forEach(function(c) { disp[c.id] = true; });
+  var exercicio = function(x, ehCore, usados) {
+    var c = x && idx[x.cid];
+    if (!c || !disp[c.id] || usados[c.id]) return null;
+    usados[c.id] = true;
+    return { id: uid(), name: _catNomeUsuario(c), cid: c.id, sets: String(x.sets || '').trim() || '3x10-12',
+      weight: String(x.weight || '').trim() || '—', rest: String(x.rest || '').trim(), notes: '', isCore: !!ehCore, status: 'undone' };
+  };
+  var serie = function(id, nome, label, itens, ehCore) {
+    var usados = {};
+    var exs = (itens || []).map(function(x) { return exercicio(x, ehCore, usados); }).filter(Boolean);
+    return { id: id, name: nome, label: label, lastDone: null, variants: ['Principal'], activeVariant: 0, exercises: exs };
+  };
+  var letras = 'ABCDEFGH', series = [];
+  (obj.series || []).forEach(function(s) {
+    if (series.length >= letras.length) return;
+    var ser = serie(uid(), String(s.nome || '').trim().toUpperCase() || 'TREINO ' + letras[series.length], letras[series.length], s.exercicios, false);
+    if (ser.exercises.length) series.push(ser);
+  });
+  if (!series.length) return null;
+  var core = serie('score', 'CORE', 'Core', obj.core, true);
+  if (core.exercises.length) series.push(core);
+  var nao = (Array.isArray(obj.naoEncontrados) ? obj.naoEncontrados : []).map(function(s) { return String(s || '').trim(); }).filter(Boolean);
+  return { divisao: String(obj.divisao || '').trim(), explicacao: String(obj.explicacao || '').trim(), series: series, naoEncontrados: nao };
+}
+async function _obGerar() {
+  var r = _obResp;
+  _obResultado = null; _obErro = '';
+  _obIr('gerando', true);
+  var ctl = new AbortController(); _obAbort = ctl;
+  try {
+    var resp = await _fetchAnthropic({
+      method: 'POST', signal: ctl.signal,
+      headers: { 'Content-Type': 'application/json', 'x-api-key': getApiKey(),
+                 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
+      body: JSON.stringify(_obPedido(r))
+    });
+    var data = await resp.json().catch(function() { return null; });
+    // Cancelado, substituído ou janela fechada no CANCELAR enquanto a IA respondia.
+    if (_obAbort !== ctl || !document.getElementById('modal').classList.contains('open')) return;
+    var obj = null;
+    try { obj = JSON.parse((_textoResposta(data) || '').replace(/```json|```/g, '').trim()); } catch (e) {}
+    var m = obj && _obConverter(obj, r);
+    if (!m) { _obErro = _obMotivo(resp.status, data) || 'A resposta da IA veio incompleta.'; _obIr('erro', true); return; }
+    _obResultado = m;
+    _obIr('resumo', true);
+  } catch (e) {
+    if (_obAbort !== ctl) return;
+    _obErro = e && e.name === 'AbortError' ? '' : 'Sem conexão com a IA. Confira a internet e tente de novo.';
+    if (_obErro) _obIr('erro', true);
+  } finally { if (_obAbort === ctl) _obAbort = null; }
+}
+// Motivo legível de uma falha da API, para a chave e para a montagem.
+function _obMotivo(status, data) {
+  var e = (data && data.error) || {}, txt = String(e.message || '');
+  if (status === 401 || e.type === 'authentication_error') return 'Chave inválida. Confira se copiou a chave inteira.';
+  if (status === 403 || e.type === 'permission_error') return 'Esta chave não tem permissão para usar a API.';
+  if (/credit balance/i.test(txt)) return 'A chave funciona, mas a conta está sem crédito. Adicione crédito em console.anthropic.com, em Billing.';
+  if (status === 429 || e.type === 'rate_limit_error') return 'Limite de uso da API atingido. Espere um minuto e tente de novo.';
+  if (status === 529 || status >= 500 || e.type === 'overloaded_error') return 'A API está instável agora. Tente de novo em instantes.';
+  return _motivoFalhaAPI(data);
+}
+async function _obTestarChave() {
+  var inp = document.getElementById('ob-chave'), k = String(inp ? inp.value : '').trim();
+  var msg = document.getElementById('ob-chave-msg');
+  var aviso = function(t) { if (msg) { msg.textContent = t; msg.style.display = t ? 'block' : 'none'; } };
+  if (!k) { aviso('Cole a chave antes de continuar.'); return; }
+  if (k.indexOf('sk-ant-') !== 0) { aviso('A chave da Anthropic começa com sk-ant-. Confira se copiou a chave certa.'); return; }
+  var bt = document.getElementById('ob-chave-bt');
+  if (bt) { bt.disabled = true; bt.textContent = 'TESTANDO…'; }
+  aviso('');
+  try {
+    var resp = await fetch(_API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': k,
+                 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
+      body: JSON.stringify({ model: _modelo('rapido'), max_tokens: 16, messages: [{ role: 'user', content: 'ok' }] })
+    });
+    var data = await resp.json().catch(function() { return null; });
+    // 429 também prova que a chave existe e funciona: só está no limite de uso.
+    if (resp.ok || resp.status === 429) {
+      localStorage.setItem('anthropic_api_key', k);
+      _renderChaveSalva(); renderTokenUsage();
+      _obIr('objetivo');
+      return;
+    }
+    aviso(_obMotivo(resp.status, data) || 'A chave não funcionou.');
+  } catch (e) {
+    aviso('Sem conexão com a API. Confira a internet e tente de novo.');
+  }
+  if (bt) { bt.disabled = false; bt.textContent = 'TESTAR E CONTINUAR'; }
+}
+
+var _obResp = null, _obPasso = 'intro', _obPilha = [], _obQuizI = 0, _obQuizRes = null;
+var _obResultado = null, _obErro = '', _obAbort = null, _obTrocarChave = false;
+var OB_PASSOS = ['chave', 'objetivo', 'sobre', 'nivel', 'atual', 'dias', 'local', 'lesoes'];
+var OB_ATUAL_MAX = 1500;
+// Passos que valem para estas respostas: sem chave dentro do Claude; "treino atual" só para quem já treina.
+function _obPassosAtivos() {
+  return OB_PASSOS.filter(function(p) {
+    if (p === 'chave') return !_HOST_CLAUDE;
+    if (p === 'atual') return !_obResp || _obResp.nivel !== 'ini';
+    return true;
+  });
+}
+function _obEscolherNivel(nivel) {
+  _obResp.nivel = nivel;
+  if (nivel === 'ini') { _obResp.atual = ''; _obResp.temAtual = null; }
+  _obIr(nivel === 'ini' ? 'dias' : 'atual');
+}
+function _perfilVal(k) { return String((state.perfil || {})[k] || ''); }
+function onboardingAbrir() {
+  if ((state.series || []).length) { toast('Sua Biblioteca já tem séries'); return; }
+  _obResp = { objetivos: '', sexo: _perfilVal('sexo'), idade: _perfilVal('idade'), peso: _perfilVal('peso'), altura: _perfilVal('altura'), nivel: null, atual: '', temAtual: null, dias: null, local: _academia().tipo || 'completa', academia: _academia().nome || '', lesoes: '' };
+  _obPasso = 'intro'; _obPilha = []; _obResultado = null; _obErro = ''; _obTrocarChave = false;
+  var cb = document.getElementById('modal-confirm');
+  if (cb) cb.style.display = 'none';
+  modalCallback = null;
+  _obRender();
+  document.getElementById('modal').classList.add('open');
+}
+// Avança para um passo. `semVolta`: telas de processamento (gerando/erro/resumo) não entram na
+// pilha, para o "voltar" levar de volta às perguntas.
+function _obIr(passo, semVolta) {
+  if (!semVolta && ['gerando', 'erro', 'resumo'].indexOf(_obPasso) < 0) _obPilha.push(_obPasso);
+  _obPasso = passo;
+  _obRender();
+}
+function _obVoltar() {
+  if (_obAbort) { var a = _obAbort; _obAbort = null; a.abort(); }
+  _obPasso = _obPilha.pop() || 'intro';
+  _obRender();
+}
+function _obEscolher(campo, valor, prox) { _obResp[campo] = valor; _obIr(prox); }
+function _obOpcao(onclick, titulo, sub, marcado) {
+  return '<button class="ob-op' + (marcado ? ' sel' : '') + '" onclick="' + onclick + '">' +
+    '<span class="ob-op-t">' + escHtml(titulo) + '</span>' + (sub ? '<span class="ob-op-s">' + escHtml(sub) + '</span>' : '') + '</button>';
+}
+function _obQuizResponder(sim) {
+  var q = OB_QUIZ[_obQuizI], prox = sim ? q.sim : q.nao;
+  if (typeof prox === 'number') { _obQuizI = prox; _obIr('quiz'); }
+  else { _obQuizRes = prox; _obIr('quizres'); }
+}
+// Volta a pilha até a pergunta de nível, para o "voltar" da tela seguinte levar a ela e não ao teste.
+function _obUsarNivelQuiz() {
+  while (_obPilha.length && _obPilha[_obPilha.length - 1] !== 'nivel') _obPilha.pop();
+  _obPasso = _obPilha.pop() || 'nivel';
+  _obEscolherNivel(_obQuizRes);
+}
+function _obRender() {
+  var r = _obResp, h = '', titulo = 'MONTAR MEU TREINO';
+  // Dentro do Claude não há passo da chave: a IA usa a conta Claude de quem está vendo.
+  var passos = _obPassosAtivos();
+  var n = passos.indexOf(_obPasso);
+  var passo = n >= 0 ? '<div class="ob-passo">' + (n + 1) + ' de ' + passos.length + '</div>' : '';
+  var voltar = '<button class="ob-voltar" onclick="_obVoltar()">‹ voltar</button>';
+  var k = getApiKey();
+  if (_obPasso === 'intro') {
+    h = '<p class="ob-txt">São poucas perguntas rápidas. Com as respostas, a IA monta a sua Biblioteca de exercícios, ' +
+      'dividida em treinos que se revezam. Depois você pode trocar, tirar ou acrescentar o que quiser.</p>' +
+      (_HOST_CLAUDE ? '<p class="ob-txt">Aqui dentro do Claude a IA usa a sua conta Claude, sem chave de API.</p>'
+        : '<p class="ob-txt">Você vai precisar de uma chave de API da Anthropic, com crédito. É ela que paga o uso da IA, ' +
+          'que monta o treino agora e ajusta cada sessão depois.</p>') +
+      '<button class="ob-principal" onclick="_obIr(_HOST_CLAUDE ? \'objetivo\' : \'chave\')">COMEÇAR</button>';
+  } else if (_obPasso === 'chave') {
+    if (k && !_obTrocarChave) {
+      h = passo + '<div class="ob-perg">Chave da API</div>' +
+        '<p class="ob-txt">Já existe uma chave salva neste aparelho: …' + escHtml(k.slice(-4)) + '.</p>' +
+        '<button class="ob-principal" onclick="_obIr(\'objetivo\')">CONTINUAR COM ESTA CHAVE</button>' +
+        '<button class="ob-voltar" onclick="_obTrocarChave=true;_obRender()">usar outra chave</button>' + voltar;
+    } else {
+      h = passo + '<div class="ob-perg">Cole a sua chave da API</div>' +
+        '<p class="ob-txt">Crie a chave em <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener" ' +
+        'style="color:var(--accent3)">console.anthropic.com</a> (menu API Keys) e adicione crédito em Billing. ' +
+        'A chave fica salva só neste aparelho.</p>' +
+        '<input class="modal-input" id="ob-chave" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…">' +
+        '<div class="ob-erro" id="ob-chave-msg" style="display:none"></div>' +
+        '<button class="ob-principal" id="ob-chave-bt" onclick="_obTestarChave()">TESTAR E CONTINUAR</button>' + voltar;
+    }
+  } else if (_obPasso === 'objetivo') {
+    var len = r.objetivos.length;
+    h = passo + '<div class="ob-perg">Quais são os seus objetivos?</div>' +
+      '<p class="ob-txt">Escreva com as suas palavras. Pode ser mais de um.</p>' +
+      '<textarea class="modal-input" id="ob-obj" rows="4" maxlength="' + OB_OBJ_MAX + '" ' +
+        'placeholder="Ex: ganhar massa nas pernas, perder a barriga e ter mais fôlego para jogar futebol" ' +
+        'oninput="_obResp.objetivos=this.value;document.getElementById(\'ob-obj-n\').textContent=this.value.length+\'/' + OB_OBJ_MAX + '\';' +
+        'document.getElementById(\'ob-obj-bt\').disabled=this.value.trim().length<3">' + escHtml(r.objetivos) + '</textarea>' +
+      '<div class="ob-cont" id="ob-obj-n">' + len + '/' + OB_OBJ_MAX + '</div>' +
+      '<button class="ob-principal" id="ob-obj-bt"' + (r.objetivos.trim().length < 3 ? ' disabled' : '') +
+        ' onclick="_obIr(\'sobre\')">CONTINUAR</button>' + voltar;
+  } else if (_obPasso === 'sobre') {
+    var campoN = function(id, campo, rot, ph) {
+      return '<div class="ob-campo"><label class="ob-lab" for="' + id + '">' + rot + '</label>' +
+        '<input class="modal-input" id="' + id + '" type="number" inputmode="numeric" placeholder="' + ph + '" value="' +
+        escHtml(r[campo] || '') + '" oninput="_obResp.' + campo + '=this.value"></div>';
+    };
+    var sx = function(v, rot) {
+      return '<button class="ob-op ob-sx' + (r.sexo === v ? ' sel' : '') + '" onclick="_obResp.sexo=\'' + v + '\';_obRender()">' + rot + '</button>';
+    };
+    h = passo + '<div class="ob-perg">Sobre você</div>' +
+      '<p class="ob-txt">Opcional. Ajuda a IA a escolher os exercícios e o volume do treino. Fica salvo no seu Perfil.</p>' +
+      '<label class="ob-lab">Sexo</label><div class="ob-dias">' + sx('feminino', 'Feminino') + sx('masculino', 'Masculino') + sx('', 'Prefiro não dizer') + '</div>' +
+      '<div class="ob-linha">' + campoN('ob-idade', 'idade', 'Idade', 'anos') + campoN('ob-peso', 'peso', 'Peso (kg)', 'kg') +
+        campoN('ob-altura', 'altura', 'Altura (cm)', 'cm') + '</div>' +
+      '<button class="ob-principal" onclick="_obIr(\'nivel\')">CONTINUAR</button>' + voltar;
+  } else if (_obPasso === 'nivel') {
+    h = passo + '<div class="ob-perg">Qual é a sua experiência com musculação?</div>' +
+      OB_NIVEIS.map(function(o) { return _obOpcao("_obEscolherNivel('" + o[0] + "')", o[1], o[2], r.nivel === o[0]); }).join('') +
+      '<button class="ob-link" onclick="_obQuizI=0;_obIr(\'quiz\')">Não sei qual escolher</button>' + voltar;
+  } else if (_obPasso === 'quiz') {
+    var q = OB_QUIZ[_obQuizI];
+    h = '<div class="ob-passo">QUAL É O MEU NÍVEL?</div><div class="ob-perg">' + escHtml(q.p) + '</div>' +
+      (q.s ? '<p class="ob-txt">' + escHtml(q.s) + '</p>' : '') +
+      _obOpcao('_obQuizResponder(true)', 'Sim', '', false) + _obOpcao('_obQuizResponder(false)', 'Não', '', false) + voltar;
+  } else if (_obPasso === 'quizres') {
+    var nv = OB_NIVEIS.find(function(o) { return o[0] === _obQuizRes; });
+    h = '<div class="ob-passo">QUAL É O MEU NÍVEL?</div>' +
+      '<div class="ob-perg">Pelas suas respostas, você é <b style="color:var(--accent)">' + escHtml(nv[1].toUpperCase()) + '</b>.</div>' +
+      '<p class="ob-txt">' + escHtml(OB_QUIZ_RES[_obQuizRes]) + '</p>' +
+      '<button class="ob-principal" onclick="_obUsarNivelQuiz()">USAR ESTE NÍVEL</button>' + voltar;
+  } else if (_obPasso === 'atual') {
+    h = passo + '<div class="ob-perg">Você já segue uma divisão de treino?</div>' +
+      '<p class="ob-txt">Por exemplo: A peito e tríceps, B costas e bíceps, C pernas. Se sim, a IA mantém a sua divisão.</p>' +
+      _obOpcao("_obResp.temAtual=true;_obRender()", 'Sim', '', r.temAtual === true) +
+      _obOpcao("_obResp.temAtual=false;_obResp.atual='';_obIr('dias')", 'Não', 'A IA monta uma divisão para você', r.temAtual === false) +
+      (r.temAtual ? '<label class="ob-lab">Descreva a sua divisão</label>' +
+        '<p class="ob-txt" style="font-size:12px">Se quiser, inclua os exercícios de cada dia e as cargas que usa. ' +
+        'Assim o app já começa com os seus pesos.</p>' +
+        '<textarea class="modal-input" id="ob-atual" rows="7" maxlength="' + OB_ATUAL_MAX + '" ' +
+          'placeholder="Ex:&#10;A peito/tríceps: supino reto 30kg 4x10, crucifixo 12kg, tríceps corda 25kg&#10;B costas/bíceps: puxada 50kg, remada baixa, rosca direta 20kg&#10;C pernas: agachamento, leg press 120kg, cadeira extensora" ' +
+          'oninput="_obResp.atual=this.value;document.getElementById(\'ob-atual-n\').textContent=this.value.length+\'/' + OB_ATUAL_MAX + '\';' +
+          'document.getElementById(\'ob-atual-bt\').disabled=this.value.trim().length<3">' + escHtml(r.atual) + '</textarea>' +
+        '<div class="ob-cont" id="ob-atual-n">' + r.atual.length + '/' + OB_ATUAL_MAX + '</div>' +
+        '<button class="ob-principal" id="ob-atual-bt"' + (r.atual.trim().length < 3 ? ' disabled' : '') + ' onclick="_obIr(\'dias\')">CONTINUAR</button>' : '') +
+      voltar;
+  } else if (_obPasso === 'dias') {
+    h = passo + '<div class="ob-perg">Quantos dias por semana você pretende treinar?</div>' +
+      '<div class="ob-dias">' + [1, 2, 3, 4, 5, 6, 7].map(function(d) {
+        return '<button class="ob-op ob-dia' + (r.dias === d ? ' sel' : '') + '" onclick="_obEscolher(\'dias\',' + d + ',\'local\')">' + d + '</button>';
+      }).join('') + '</div>' + voltar;
+  } else if (_obPasso === 'local') {
+    h = passo + '<div class="ob-perg">Onde você treina?</div>' +
+      _obOpcao("_obResp.local='completa';_obRender()", 'Academia', 'Máquinas, polias, halteres e barras', r.local === 'completa') +
+      _obOpcao("_obResp.local='casa';_obRender()", 'Em casa', 'Só halteres, barra, elástico e o peso do corpo', r.local === 'casa') +
+      (r.local === 'completa' ? '<label class="ob-lab">Nome da academia (opcional)</label>' +
+        '<input class="modal-input" id="ob-academia" value="' + escHtml(r.academia) + '" placeholder="Ex: academia do bairro" oninput="_obResp.academia=this.value">' : '') +
+      '<button class="ob-principal" onclick="_obIr(\'lesoes\')">CONTINUAR</button>' + voltar;
+  } else if (_obPasso === 'lesoes') {
+    h = passo + '<div class="ob-perg">Tem alguma dor, lesão ou restrição?</div>' +
+      '<p class="ob-txt">Opcional. A IA leva isso em conta ao montar e ajustar os treinos.</p>' +
+      '<textarea class="modal-input" id="ob-lesoes" rows="3" maxlength="' + OB_OBJ_MAX + '" placeholder="Ex: dor no joelho direito ao agachar" oninput="_obResp.lesoes=this.value">' + escHtml(r.lesoes) + '</textarea>' +
+      '<button class="ob-principal" onclick="_obGerar()">MONTAR MEU TREINO</button>' + voltar;
+  } else if (_obPasso === 'gerando') {
+    h = '<div class="ob-carregando"><span class="ob-spin"></span></div>' +
+      '<p class="ob-txt" style="text-align:center">A IA está montando o seu treino. Leva cerca de meio minuto; deixe o app aberto.</p>';
+  } else if (_obPasso === 'erro') {
+    h = '<div class="ob-perg">Não deu para montar o treino</div><div class="ob-erro">' + escHtml(_obErro) + '</div>' +
+      '<button class="ob-principal" onclick="_obGerar()">TENTAR DE NOVO</button>' +
+      (!_HOST_CLAUDE && /chave|crédito|permissão/i.test(_obErro) ? '<button class="ob-voltar" onclick="_obTrocarChave=true;_obPilha=[\'intro\'];_obPasso=\'chave\';_obRender()">trocar a chave</button>' : '') + voltar;
+  } else if (_obPasso === 'resumo') {
+    titulo = 'SEU TREINO';
+    var m = _obResultado;
+    h = (m.divisao ? '<div class="ob-serie-t" style="margin:0">' + escHtml(m.divisao.toUpperCase()) + '</div>' : '') +
+      (m.explicacao ? '<p class="ob-txt">' + escHtml(m.explicacao) + '</p>' : '') +
+      '<p class="ob-txt" style="font-size:12px">Os treinos se revezam nessa ordem e o Core entra junto com qualquer um. ' +
+      'Antes de cada sessão, a IA escolhe os exercícios do dia dentro da série. ' +
+      (m.series.some(function(s) { return s.exercises.some(function(e) { return e.weight && e.weight !== '—'; }); })
+        ? 'As cargas que você informou já entram; as outras ficam em aberto até o primeiro registro.</p>'
+        : 'As cargas ficam em aberto: comece leve e registre o que fez.</p>') +
+      m.series.map(function(s) {
+        return '<div class="ob-serie"><div class="ob-serie-t">' + escHtml(s.label + ' — ' + s.name) + '</div>' +
+          s.exercises.map(function(e) {
+            var c = _catIndice().porId[e.cid], img = _catImagem(c);
+            return '<div class="ob-ex">' + (img ? '<img src="' + img + '" alt="" loading="lazy">' : '<span class="ob-ex-sem"></span>') +
+              '<span>' + escHtml(e.name) + '<br><small>' + escHtml(e.sets + (e.weight && e.weight !== '—' ? ' · ' + e.weight : '') +
+                (e.rest ? ' · descanso ' + e.rest : '')) + '</small></span></div>';
+          }).join('') + '</div>';
+      }).join('') +
+      (m.naoEncontrados && m.naoEncontrados.length ? '<div class="ob-erro">Não encontrei no catálogo: ' + escHtml(m.naoEncontrados.join('; ')) +
+        '. Depois você pode acrescentá-los à mão na Biblioteca.</div>' : '') +
+      '<button class="ob-principal" onclick="_obConfirmar()">CRIAR MEU TREINO</button>' +
+      '<button class="ob-voltar" onclick="_obGerar()">montar de novo</button>' + voltar;
+  }
+  document.getElementById('modal-title').textContent = titulo;
+  document.getElementById('modal-body').innerHTML = '<div class="ob">' + h + '</div>';
+  var caixa = document.querySelector('#modal .modal'); if (caixa) caixa.scrollTop = 0;
+}
+function _obConfirmar() {
+  if ((state.series || []).length) { closeModal(); toast('Sua Biblioteca já tem séries'); return; }
+  var r = _obResp, m = _obResultado;
+  if (!m) return;
+  pushUndo('Montar treino inicial');
+  state.series = m.series;
+  var p = Object.assign({}, state.perfil);
+  if (!p.objetivos && r.objetivos.trim()) p.objetivos = r.objetivos.trim();
+  if (!p.dias && r.dias) p.dias = String(r.dias);
+  if (!p.lesoes && r.lesoes.trim()) p.lesoes = r.lesoes.trim();
+  ['sexo', 'idade', 'peso', 'altura'].forEach(function(k) { if (!p[k] && String(r[k] || '').trim()) p[k] = String(r[k]).trim(); });
+  p.experiencia = _obNivelTexto(r.nivel);
+  p.academia = Object.assign({}, p.academia, { tipo: r.local, nome: r.academia || (p.academia && p.academia.nome) || '', sem: (p.academia && p.academia.sem) || [] });
+  p.onboarding = { nivel: r.nivel, dias: r.dias, local: r.local, divisao: m.divisao, explicacao: m.explicacao,
+    treinoAnterior: (r.atual || '').trim(), naoEncontrados: m.naoEncontrados || [], em: new Date().toISOString() };
+  delete p.configTreino;   // a fila padrão (todas as séries, Core como complementar) passa a valer
+  state.perfil = p;
+  saveState();
+  closeModal();
+  renderTabs();
+  switchTab('biblioteca');
+  toast('Treino montado: ' + m.series.length + ' séries');
+}
+
 function renderAcademia() {
   var el = document.getElementById('academia-painel');
   if (!el) return;
@@ -4321,7 +4955,10 @@ function _painelProjecao(dec) {
   // A observação da IA ganha linha própria, na largura toda: espremida ao lado das ações ela
   // quebrava em pedaços e desalinhava as ações do nome.
   var inp = function(i, campo, valor, flex, cor) {
-    return '<input value="' + escHtml(valor || '') + '" onchange="_projEditarCampo(' + i + ',\'' + campo + '\',this.value)" ' +
+    // Carga a testar: campo vazio com "a testar" de dica, para digitar a carga sem apagar nada antes.
+    var testar = campo === 'weight' && _cargaATestar(valor);
+    return '<input value="' + (testar ? '' : escHtml(valor || '')) + '"' + (testar ? ' placeholder="a testar"' : '') +
+      ' onchange="_projEditarCampo(' + i + ',\'' + campo + '\',this.value' + (testar ? '||CARGA_A_TESTAR' : '') + ')" ' +
       'style="flex:' + flex + ';min-width:0;box-sizing:border-box;height:40px;padding:3px 5px;border-radius:6px;border:1px solid var(--border);' +
       'background:var(--surface2);color:' + cor + ';font-family:DM Mono,monospace;font-size:12px;text-align:right">';
   };
@@ -5036,6 +5673,20 @@ function renderProximoTreino() {
   if (!el) return;
 
   var p = _proximoTreino();
+  if (!(state.series || []).length) {
+    // Usuário novo (v0.9.2.65): o onboarding monta a Biblioteca. Quem já usa o app em outro
+    // aparelho deve entrar com o Google antes, para não montar um treino por cima do dele.
+    el.innerHTML = '<div class="ob-boasvindas">' +
+      '<div style="font-family:Bebas Neue,sans-serif;font-size:24px;letter-spacing:1px;color:var(--accent)">BEM-VINDO</div>' +
+      '<div style="font-family:DM Sans,sans-serif;font-size:14px;color:var(--text);line-height:1.5">' +
+        'Responda algumas perguntas e a IA monta o seu treino.' + (_HOST_CLAUDE ? '' : ' Você vai precisar de uma chave de API da Anthropic.') + '</div>' +
+      '<button class="ob-principal" style="margin-top:0" onclick="onboardingAbrir()">MONTAR MEU TREINO</button>' +
+      (!_supabaseUser && !_HOST_CLAUDE ? '<div style="font-family:DM Sans,sans-serif;font-size:12px;color:var(--muted);line-height:1.5">' +
+        'Já usa o app em outro aparelho? <a href="#" onclick="supabaseLogin();return false" style="color:var(--accent3)">Entre com o Google</a> ' +
+        'para trazer os seus dados.</div>' : '') +
+    '</div>';
+    return;
+  }
   if (!p.serie) {
     el.innerHTML = '<div style="padding:14px;border:1px dashed var(--border);border-radius:12px;' +
       'font-family:DM Mono,monospace;font-size:11px;color:var(--muted)">' +
@@ -5718,9 +6369,13 @@ async function projetarTreino() {
     var exec = _cargaExecutada(e.name);
     var sets = (exec && exec.sets) || e.sets || '?';
     var peso = (exec && exec.weight) || e.weight || '?';
+    // Sem histórico e sem carga cadastrada (treino novo, montado no onboarding): não há de onde
+    // partir, e a IA inventava um número (40 kg no supino de alguém de quem não sabe nada).
+    var aTestar = !exec && _semCarga(e.weight);
     var fonte = exec
       ? ' | executado em ' + new Date(exec.data).toLocaleDateString('pt-BR')
-      : ' | nunca registrado — valor de cadastro';
+      : aTestar ? ' | A TESTAR: nunca registrado e sem carga cadastrada' : ' | nunca registrado — valor de cadastro';
+    if (aTestar) peso = '—';
     return '  - ' + (e.name || '?') + ' | atual: ' + sets + ' | ' + peso + fonte +
       (e.rest ? ' | descanso ' + e.rest : '') + (e.isCore ? ' | [core]' : '');
   }).join('\n');
@@ -5753,6 +6408,9 @@ async function projetarTreino() {
     'Regras de formato: nome IDÊNTICO ao da Biblioteca. Carga concreta para cada exercício, ' +
     'partindo do que já foi levantado no histórico — suba onde houver margem, mantenha onde ' +
     'estagnou e explique na obs, reduza onde a fadiga justificar. ' +
+    'EXCEÇÃO: exercício marcado A TESTAR não tem carga de referência nenhuma. NÃO estime carga para ele, ' +
+    'nem pelo perfil: "weight" = "a testar" e, na obs, a orientação de calibração em uma frase (começar leve ' +
+    'e subir até a carga em que completa as repetições sobrando 2 ou 3, e anotar essa carga). ' +
     'Inclua "rest" (descanso entre séries) em cada um.\n\n' +
     _notacaoCargas() + '\n\n' + _contextoTreino();
 
@@ -5812,10 +6470,17 @@ function _aplicarRespostaProjecao(data, label) {
   var recusados = tp.exercicios.filter(function(x) {
     return x && x.nome && !porNome[String(x.nome).trim().toLowerCase()];
   }).map(function(x) { return String(x.nome).trim(); });
+  // Carga a testar é garantida aqui também, não só pedida no texto: se a IA devolver um número para
+  // um exercício sem referência nenhuma, ele é trocado por "a testar".
+  var aTestar = {};
+  exs.forEach(function(e) {
+    if (!_cargaExecutada(e.name) && _semCarga(e.weight)) aTestar[String(e.name || '').trim().toLowerCase()] = true;
+  });
   var itens = tp.exercicios.filter(function(x) {
     return x && x.nome && porNome[String(x.nome).trim().toLowerCase()];
   }).map(function(x) {
-    return { nome: String(x.nome).trim(), sets: x.sets || '', weight: x.weight || '',
+    var nome = String(x.nome).trim();
+    return { nome: nome, sets: x.sets || '', weight: aTestar[nome.toLowerCase()] ? CARGA_A_TESTAR : (x.weight || ''),
              rest: x.rest || '', obs: x.obs || '' };
   });
   if (!itens.length) {
@@ -13275,7 +13940,7 @@ var _sbClientCreating = false;
 function getSbClient() {
   if (sbClient) return sbClient;
   if (_sbClientCreating) return null; // prevent duplicate creation
-  var factory = window._supabaseCreateClient || (window.supabase && window.supabase.createClient);
+  var factory = _HOST_CLAUDE ? null : (window._supabaseCreateClient || (window.supabase && window.supabase.createClient));
   if (factory) {
     _sbClientCreating = true;
     sbClient = factory(SUPABASE_URL, SUPABASE_KEY, {
@@ -14268,6 +14933,12 @@ function renderAuthUI() {
     el.appendChild(span);
     el.appendChild(dotMobile);
     el.appendChild(btn);
+  } else if (_HOST_CLAUDE) {
+    // Cópia de teste dentro do Claude: sem Supabase, então sem login.
+    var aviso = document.createElement('span');
+    aviso.style.cssText = 'font-family:DM Mono,monospace;font-size:10px;color:var(--muted)';
+    aviso.textContent = 'CÓPIA DE TESTE';
+    el.appendChild(aviso);
   } else {
     var btnLogin = document.createElement('button');
     btnLogin.style.cssText = "font-family:DM Mono,monospace;font-size:11px;background:none;border:1px solid var(--accent3);color:var(--accent3);border-radius:6px;padding:4px 16px;cursor:pointer;transition:background .15s";
@@ -15338,7 +16009,8 @@ loadPersistedState(function() {
   }
 
   // Register Service Worker for PWA
-  if ('serviceWorker' in navigator) {
+  // Dentro do Claude o app é um artefato, não um PWA: sem service worker.
+  if ('serviceWorker' in navigator && !_HOST_CLAUDE) {
     window.addEventListener('load', function() {
       // updateViaCache:'none' — o próprio sw.js nunca vem do cache HTTP, senão a correção
       // de cache pode nunca chegar ao aparelho que está preso numa versão antiga.
