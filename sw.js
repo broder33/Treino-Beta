@@ -1,4 +1,4 @@
-const CACHE_NAME = 'treino-v640';
+const CACHE_NAME = 'treino-v641';
 // Cache próprio das ilustrações (ex/*.webp): fica fora da troca de versão, para não baixar
 // tudo de novo a cada atualização do app. Se um desenho mudar, trocar o sufixo -v1.
 // v2 (v0.9.2.68): desenhos trocados (agachamentos, rosca inversa) e o de tríceps nas paralelas,
@@ -15,14 +15,24 @@ self.addEventListener('message', function(event) {
 const STATIC_ASSETS = [
   './manifest.json',
   './icons/icon-192.png',
-  './icons/icon-512.png',
-  'https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Barlow+Condensed:wght@600;700&family=DM+Mono:wght@300;400;500&family=DM+Sans:wght@300;400;600&display=swap'
+  './icons/icon-512.png'
+];
+// Biblioteca do Supabase com versão FIXA (v0.9.2.74): a mesma URL do index.html. Com "@2" qualquer versão
+// 2.x nova entrava sozinha nos dois aparelhos, e este sw nem guardava a cópia: com sinal fraco o app
+// esperava o arquivo antes de abrir. A URL tem a versão, então o conteúdo nunca muda (cache primeiro).
+const LIB_SUPABASE = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js';
+// De fora do site: guardados um a um, sem derrubar a instalação se um deles não vier.
+const EXTERNOS = [
+  'https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Barlow+Condensed:wght@600;700&family=DM+Mono:wght@300;400;500&family=DM+Sans:wght@300;400;600&display=swap',
+  LIB_SUPABASE
 ];
 
 self.addEventListener('install', function(event) {
   event.waitUntil(
     caches.open(CACHE_NAME).then(function(cache) {
-      return cache.addAll(STATIC_ASSETS);
+      return cache.addAll(STATIC_ASSETS).then(function() {
+        return Promise.all(EXTERNOS.map(function(u) { return cache.add(u).catch(function() {}); }));
+      });
     })
   );
   self.skipWaiting();
@@ -48,6 +58,21 @@ self.addEventListener('fetch', function(event) {
   if (event.request.url.includes('supabase.co')) return;
   if (event.request.url.includes('fonts.gstatic.com')) return;
   if (event.request.url.includes('unpkg.com')) return;
+  if (event.request.url === LIB_SUPABASE) {
+    event.respondWith(
+      caches.match(LIB_SUPABASE).then(function(hit) {
+        // O <script> pede sem CORS; buscando com CORS a cópia guardada é uma resposta normal (não opaca).
+        return hit || fetch(LIB_SUPABASE, { mode: 'cors', credentials: 'omit' }).then(function(resp) {
+          if (resp && resp.ok) {
+            var copia = resp.clone();
+            event.waitUntil(caches.open(CACHE_NAME).then(function(c) { return c.put(LIB_SUPABASE, copia); }).catch(function() {}));
+          }
+          return resp;
+        });
+      })
+    );
+    return;
+  }
   if (event.request.url.includes('jsdelivr.net')) return;
 
   // index.html always from network — never cached.

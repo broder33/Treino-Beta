@@ -11,7 +11,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Treino">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js"></script>
 <script>
 // Dentro do Claude a rede externa é bloqueada: sem Supabase (sem login e sem sincronização).
 if (window.supabase && !window.claude) window._supabaseCreateClient = window.supabase.createClient;
@@ -1190,7 +1190,7 @@ var _HOST_CLAUDE = !!(window.claude && typeof window.claude.use === 'function');
   <div class="header-brand">
     <div class="logo">TREINO</div>
     <div class="header-meta">
-      <span class="header-version">v0.9.2.73</span>
+      <span class="header-version">v0.9.2.74</span>
       <span id="dbStamp" title="Última atualização dos dados">⟳ —</span>
     </div>
   </div>
@@ -1593,7 +1593,7 @@ function buildExHTML(serieId, ex, idx) {
       <button class="ex-rename-btn" id="rename-btn-${ex.id}" onclick="event.stopPropagation();renameWithAI('${serieId}','${ex.id}')" title="Sugerir nome oficial">✦</button>
     </div>
     <div class="ex-col-info">
-      <button class="ex-info-btn" onclick="event.stopPropagation();toggleExNotes('${ex.id}','${escHtml(ex.name)}','${serieId}')" title="Informações sobre o exercício">i</button>
+      <button class="ex-info-btn" onclick="event.stopPropagation();toggleExNotes('${_escAtribJs(ex.id)}','${_escAtribJs(ex.name)}','${_escAtribJs(serieId)}')" title="Informações sobre o exercício">i</button>
     </div>
     <div class="ex-col-sets">
       <span class="ex-col-label">SÉRIES</span>
@@ -1657,7 +1657,7 @@ function toggleExNotes(exId, exName, serieId) {
   if (!state.exExplanations) state.exExplanations = {};
   var cached = state.exExplanations[exName];
   if (cached) {
-    el.innerHTML = _explicacaoHTML(cached) + '<div style="margin-top:6px"><button onclick="recarregarExNotes(\'' + exId.replace(/'/g,"\\'" ) + '\',\'' + exName.replace(/'/g,"\\'") + '\')" style="font-family:DM Mono,monospace;font-size:9px;background:none;border:1px solid var(--border);color:var(--muted);border-radius:4px;padding:2px 8px;cursor:pointer">↺ recarregar</button></div>';
+    el.innerHTML = _explicacaoHTML(cached) + '<div style="margin-top:6px"><button onclick="recarregarExNotes(\'' + _escAtribJs(exId) + '\',\'' + _escAtribJs(exName) + '\')" style="font-family:DM Mono,monospace;font-size:9px;background:none;border:1px solid var(--border);color:var(--muted);border-radius:4px;padding:2px 8px;cursor:pointer">↺ recarregar</button></div>';
     return;
   }
 
@@ -1722,17 +1722,17 @@ function fetchExNotes(exId, exName) {
   }).then(function(r) { return r.json(); }).then(function(data) {
     var text = Array.isArray(data.content) ? data.content.map(function(c) { return c.text||''; }).join('') : '';
     if (!text || data.error) {
-      el.innerHTML = 'Erro ao consultar a IA. <button onclick="recarregarExNotes(\'' + exId.replace(/'/g,"\\'") + '\',\'' + exName.replace(/'/g,"\\'") + '\')" style="font-family:DM Mono,monospace;font-size:9px;background:none;border:1px solid var(--border);color:var(--muted);border-radius:4px;padding:2px 8px;cursor:pointer">↺ tentar novamente</button>';
+      el.innerHTML = 'Erro ao consultar a IA. <button onclick="recarregarExNotes(\'' + _escAtribJs(exId) + '\',\'' + _escAtribJs(exName) + '\')" style="font-family:DM Mono,monospace;font-size:9px;background:none;border:1px solid var(--border);color:var(--muted);border-radius:4px;padding:2px 8px;cursor:pointer">↺ tentar novamente</button>';
       return;
     }
     var limpo = _explicacaoTexto(text);
-    var html = _explicacaoHTML(limpo) + '<div style="margin-top:6px"><button onclick="recarregarExNotes(\'' + exId.replace(/'/g,"\\'") + '\',\'' + exName.replace(/'/g,"\\'") + '\')" style="font-family:DM Mono,monospace;font-size:9px;background:none;border:1px solid var(--border);color:var(--muted);border-radius:4px;padding:2px 8px;cursor:pointer">↺ recarregar</button></div>';
+    var html = _explicacaoHTML(limpo) + '<div style="margin-top:6px"><button onclick="recarregarExNotes(\'' + _escAtribJs(exId) + '\',\'' + _escAtribJs(exName) + '\')" style="font-family:DM Mono,monospace;font-size:9px;background:none;border:1px solid var(--border);color:var(--muted);border-radius:4px;padding:2px 8px;cursor:pointer">↺ recarregar</button></div>';
     el.innerHTML = html;
     if (!state.exExplanations) state.exExplanations = {};
     state.exExplanations[exName] = limpo;   // só o texto: o botão é desenhado na exibição (v0.9.2.71)
     saveState();
   }).catch(function() {
-    el.innerHTML = 'Erro de rede. <button onclick="recarregarExNotes(\'' + exId.replace(/'/g,"\\'") + '\',\'' + exName.replace(/'/g,"\\'") + '\')" style="font-family:DM Mono,monospace;font-size:9px;background:none;border:1px solid var(--border);color:var(--muted);border-radius:4px;padding:2px 8px;cursor:pointer">↺ tentar novamente</button>';
+    el.innerHTML = 'Erro de rede. <button onclick="recarregarExNotes(\'' + _escAtribJs(exId) + '\',\'' + _escAtribJs(exName) + '\')" style="font-family:DM Mono,monospace;font-size:9px;background:none;border:1px solid var(--border);color:var(--muted);border-radius:4px;padding:2px 8px;cursor:pointer">↺ tentar novamente</button>';
   });
 }
 
@@ -14116,6 +14116,9 @@ function toast(msg) {
   setTimeout(() => t.classList.remove('show'), 2500);
 }
 
+// Texto dentro de string JS entre aspas simples, num atributo HTML entre aspas duplas (onclick="f('...')").
+// escHtml sozinho não escapa o apóstrofo: "Captain's Chair" quebrava o botão (v0.9.2.74).
+function _escAtribJs(s) { return escHtml(String(s || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'")); }
 function escHtml(s) {
   return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
