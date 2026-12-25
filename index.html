@@ -1190,7 +1190,7 @@ var _HOST_CLAUDE = !!(window.claude && typeof window.claude.use === 'function');
   <div class="header-brand">
     <div class="logo">TREINO</div>
     <div class="header-meta">
-      <span class="header-version">v0.9.2.70</span>
+      <span class="header-version">v0.9.2.71</span>
       <span id="dbStamp" title="Última atualização dos dados">⟳ —</span>
     </div>
   </div>
@@ -1419,7 +1419,7 @@ var _HOST_CLAUDE = !!(window.claude && typeof window.claude.use === 'function');
 <!-- Modal -->
 <div class="modal-overlay" id="modal">
   <div class="modal">
-    <h3 id="modal-title">NOVA SÉRIE</h3>
+    <h3 id="modal-title">NOVO TREINO</h3>
     <div class="modal-fields" id="modal-body"></div>
     <div class="modal-actions">
       <button class="modal-btn" onclick="closeModal()">CANCELAR</button>
@@ -1558,9 +1558,6 @@ function buildSerieHTML(s) {
   // Hide core exercises from main series — they appear in Core tab
   const exercises = allExercises.filter(function(e) { return !e.isCore; });
 
-  const done = exercises.filter(e => e.status === 'done').length;
-  const total = exercises.length;
-  const pct = total ? Math.round(done/total*100) : 0;
   var lastHistory = state.history.find(function(h) { return h.serieLabel === s.label; });
   const lastDate = lastHistory ? new Date(lastHistory.date).toLocaleDateString('pt-BR', {day:'2-digit',month:'2-digit',year:'2-digit'}) : 'nunca';
 
@@ -1583,7 +1580,6 @@ function buildSerieHTML(s) {
 }
 
 function buildExHTML(serieId, ex, idx) {
-  const statusClass = ex.status === 'done' ? 'done' : ex.status === 'partial' ? 'partial' : ex.status === 'skipped' ? 'skipped' : 'undone';
   const wasSkippedLast = ex.skippedLast ? true : false;
   const cardClass = (ex.status !== 'undone' ? 'status-'+ex.status : '');
   return `
@@ -1661,11 +1657,35 @@ function toggleExNotes(exId, exName, serieId) {
   if (!state.exExplanations) state.exExplanations = {};
   var cached = state.exExplanations[exName];
   if (cached) {
-    el.innerHTML = cached + '<div style="margin-top:6px"><button onclick="recarregarExNotes(\'' + exId.replace(/'/g,"\\'" ) + '\',\'' + exName.replace(/'/g,"\\'") + '\')" style="font-family:DM Mono,monospace;font-size:9px;background:none;border:1px solid var(--border);color:var(--muted);border-radius:4px;padding:2px 8px;cursor:pointer">↺ recarregar</button></div>';
+    el.innerHTML = _explicacaoHTML(cached) + '<div style="margin-top:6px"><button onclick="recarregarExNotes(\'' + exId.replace(/'/g,"\\'" ) + '\',\'' + exName.replace(/'/g,"\\'") + '\')" style="font-family:DM Mono,monospace;font-size:9px;background:none;border:1px solid var(--border);color:var(--muted);border-radius:4px;padding:2px 8px;cursor:pointer">↺ recarregar</button></div>';
     return;
   }
 
   fetchExNotes(exId, exName);
+}
+
+// Explicação do exercício em TEXTO (v0.9.2.71). A IA devolvia markdown (#, ##, **) e o app só trocava
+// a quebra de linha por <br>: os símbolos apareciam na tela. E o botão de recarregar era gravado junto
+// com o texto, então a exibição a partir do cache desenhava dois. Agora o pedido é de texto simples, a
+// gravação guarda só o texto e a exibição limpa as explicações antigas, sem gastar tokens refazendo.
+function _explicacaoTexto(bruto) {
+  var t = String(bruto || '');
+  t = t.replace(/<div[^>]*>\s*<button[^>]*recarregarExNotes[\s\S]*?<\/button>\s*<\/div>/g, '');   // botão gravado
+  t = t.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '');
+  t = t.replace(/^[ \t]{0,3}#{1,6}[ \t]*/gm, '')                       // títulos
+       .replace(/\*\*([^*\n]+)\*\*/g, '$1').replace(/__([^_\n]+)__/g, '$1')   // negrito
+       .replace(/\*\*/g, '')                                              // negrito sem par (texto cortado)
+       .replace(/^[ \t]*>[ \t]?/gm, '')                                    // citação
+       .replace(/(^|[\s(])\*([^*\n]+?)\*(?=[\s).,;:!?]|$)/gm, '$1$2')       // itálico
+       .replace(/^([ \t]*)[*-][ \t]+/gm, '$1• ')                        // listas
+       .replace(/^[ \t]*(-{3,}|\*{3,}|_{3,})[ \t]*$/gm, '')              // linhas divisórias
+       .replace(/`([^`\n]+)`/g, '$1')
+       .replace(/\n{3,}/g, '\n\n')
+       .trim();
+  return t;
+}
+function _explicacaoHTML(bruto) {
+  return escHtml(_explicacaoTexto(bruto)).replace(/\n/g, '<br>');
 }
 
 function recarregarExNotes(exId, exName) {
@@ -1687,7 +1707,8 @@ function fetchExNotes(exId, exName) {
     '- Como executar o movimento passo a passo\n' +
     '- Quais músculos estou trabalhando\n' +
     '- O que NÃO fazer\n\n' +
-    'Considere minhas lesões ao dar as instruções. Seja direto e prático.';
+    'Considere minhas lesões ao dar as instruções. Seja direto e prático.\n\n' +
+    'Responda em texto simples, sem markdown: nada de #, ** ou tabelas. Listas com "- " quando ajudarem.';
 
   _fetchAnthropic({
     method: 'POST',
@@ -1704,10 +1725,11 @@ function fetchExNotes(exId, exName) {
       el.innerHTML = 'Erro ao consultar a IA. <button onclick="recarregarExNotes(\'' + exId.replace(/'/g,"\\'") + '\',\'' + exName.replace(/'/g,"\\'") + '\')" style="font-family:DM Mono,monospace;font-size:9px;background:none;border:1px solid var(--border);color:var(--muted);border-radius:4px;padding:2px 8px;cursor:pointer">↺ tentar novamente</button>';
       return;
     }
-    var html = text.replace(/\n/g, '<br>') + '<div style="margin-top:6px"><button onclick="recarregarExNotes(\'' + exId.replace(/'/g,"\\'") + '\',\'' + exName.replace(/'/g,"\\'") + '\')" style="font-family:DM Mono,monospace;font-size:9px;background:none;border:1px solid var(--border);color:var(--muted);border-radius:4px;padding:2px 8px;cursor:pointer">↺ recarregar</button></div>';
+    var limpo = _explicacaoTexto(text);
+    var html = _explicacaoHTML(limpo) + '<div style="margin-top:6px"><button onclick="recarregarExNotes(\'' + exId.replace(/'/g,"\\'") + '\',\'' + exName.replace(/'/g,"\\'") + '\')" style="font-family:DM Mono,monospace;font-size:9px;background:none;border:1px solid var(--border);color:var(--muted);border-radius:4px;padding:2px 8px;cursor:pointer">↺ recarregar</button></div>';
     el.innerHTML = html;
     if (!state.exExplanations) state.exExplanations = {};
-    state.exExplanations[exName] = html;
+    state.exExplanations[exName] = limpo;   // só o texto: o botão é desenhado na exibição (v0.9.2.71)
     saveState();
   }).catch(function() {
     el.innerHTML = 'Erro de rede. <button onclick="recarregarExNotes(\'' + exId.replace(/'/g,"\\'") + '\',\'' + exName.replace(/'/g,"\\'") + '\')" style="font-family:DM Mono,monospace;font-size:9px;background:none;border:1px solid var(--border);color:var(--muted);border-radius:4px;padding:2px 8px;cursor:pointer">↺ tentar novamente</button>';
@@ -1784,7 +1806,7 @@ function moveEx(serieId, exId, dir) {
 function removeSerie(serieId) {
   var s = state.series.find(function(s) { return s.id === serieId; });
   if (!s) return;
-  openModal('REMOVER SÉRIE', [
+  openModal('REMOVER TREINO', [
     { label: 'Tem certeza que deseja remover "' + s.name + '"? Esta ação não pode ser desfeita.', key: '_', type: 'hidden', placeholder: '' }
   ], function() {
     state.series = state.series.filter(function(x) { return x.id !== serieId; });
@@ -1800,7 +1822,7 @@ function removeSerie(serieId) {
 }
 
 function openAddSerie() {
-  openModal('NOVA SÉRIE', [
+  openModal('NOVO TREINO', [
     { label:'LETRA/LABEL', key:'label', type:'text', placeholder:'Ex: E' },
     { label:'NOME', key:'name', type:'text', placeholder:'Ex: Mobilidade' },
   ], data => {
@@ -1876,7 +1898,7 @@ function openSelecionarExerciciosMista(label, name, seriesExistentes) {
   var confirmBtn = document.getElementById('modal-confirm');
   if (title) title.textContent = 'SELECIONAR EXERCÍCIOS';
   if (body) body.innerHTML = html;
-  if (confirmBtn) confirmBtn.textContent = 'CRIAR SÉRIE';
+  if (confirmBtn) confirmBtn.textContent = 'CRIAR TREINO';
   document.getElementById('modal').classList.add('open');
 
   modalCallback = function() {
@@ -2247,9 +2269,6 @@ function renderBiblioteca(activeId) {
   bibTabs.innerHTML = '';
   state.series.forEach(function(s) {
     if (s.label === 'Core') return; // Core has its own dedicated tab
-    var done = s.exercises.filter(function(e) { return e.status === 'done'; }).length;
-    var total = s.exercises.length;
-    var pct = total ? Math.round(done/total*100) : 0;
     var btn = document.createElement('button');
     btn.className = 'bib-tab' + (activeId === 'workout-'+s.id ? ' active' : '');
     btn.innerHTML = s.label + ' — ' + s.name;
@@ -2804,13 +2823,6 @@ function getConfigTreino() {
 }
 
 function savePerfil() {
-  var bikeModelo = document.getElementById('pf-bike-modelo');
-  var bikeGps = document.getElementById('pf-bike-gps');
-  var bikeRides = document.getElementById('pf-bike-rides');
-  var bikeDuracao = document.getElementById('pf-bike-duracao');
-  var bikeObjetivo = document.getElementById('pf-bike-objetivo');
-  var bikeTiming = document.getElementById('pf-bike-timing');
-  var bikeObs = document.getElementById('pf-bike-obs');
   // Object.assign sobre o perfil EXISTENTE, nunca objeto literal novo.
   //
   // O literal listava so os campos deste formulario, entao qualquer coisa guardada em
@@ -5180,7 +5192,7 @@ function _projInterpretarAcoes(acoes, dec) {
                    weight: a.weight || (exec && exec.weight) || perm.ex.weight || '',
                    rest: a.rest || perm.ex.rest || '', obs: a.obs || '' };
       var deOutraSerie = perm.serie && perm.serie.label !== dec.label && perm.serie.id !== 'score';
-      var origem = deOutraSerie ? ' [vem da série ' + perm.serie.label + ']' : '';
+      var origem = deOutraSerie ? ' [vem do treino ' + perm.serie.label + ']' : '';
 
       if (tipo === 'substituir') {
         var s = _projAcaoAlvo(base, a.alvo);
@@ -13740,8 +13752,6 @@ Regras:
 
     // Show confirmation inline
     const card = document.getElementById('excard-'+exId);
-    const nameInput = card.querySelector('.ex-name-input');
-    const oldName = ex.name;
 
     btn.classList.remove('loading');
     btn.textContent = '✦';

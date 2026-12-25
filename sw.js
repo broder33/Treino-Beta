@@ -1,4 +1,4 @@
-const CACHE_NAME = 'treino-v637';
+const CACHE_NAME = 'treino-v638';
 // Cache próprio das ilustrações (ex/*.webp): fica fora da troca de versão, para não baixar
 // tudo de novo a cada atualização do app. Se um desenho mudar, trocar o sufixo -v1.
 // v2 (v0.9.2.68): desenhos trocados (agachamentos, rosca inversa) e o de tríceps nas paralelas,
@@ -32,7 +32,10 @@ self.addEventListener('activate', function(event) {
   event.waitUntil(
     caches.keys().then(function(keys) {
       return Promise.all(
-        keys.filter(function(key) { return key !== CACHE_NAME && key !== CACHE_EX; })
+        // Só os caches DESTE app (v0.9.2.71). O endereço broder33.github.io é dividido com a Agenda e o
+        // Cache Storage é um só por endereço: apagar tudo que não era daqui apagava o cache da Agenda, e o
+        // sw da Agenda fazia o mesmo com o daqui (sumiam a cópia offline e os desenhos guardados).
+        keys.filter(function(key) { return key.indexOf('treino-') === 0 && key !== CACHE_NAME && key !== CACHE_EX; })
             .map(function(key) { return caches.delete(key); })
       );
     })
