@@ -1169,6 +1169,13 @@ var _HOST_CLAUDE = !!(window.claude && typeof window.claude.use === 'function');
   .proj-ex-feito .proj-ex-st { border-color: var(--done); background: var(--done); color: #000; }
   .proj-ex-pulado .proj-ex-st { border-color: var(--danger); color: var(--danger); }
   .proj-ex-pulado .proj-ex-nome { color: var(--muted); text-decoration: line-through; }
+  .proj-cab { display: flex; align-items: flex-end; gap: 6px; padding: 4px 0 2px; border-bottom: 1px solid rgba(255,255,255,.05); }
+  .proj-cab-alca { width: 24px; flex-shrink: 0; }
+  .proj-cab-corpo { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 6px 8px; }
+  .proj-cab-topo { display: none; }
+  .proj-cab-campos { flex: 1 1 100%; min-width: 0; display: flex; align-items: flex-end; gap: 4px; font-family: DM Mono, monospace;
+    font-size: 9px; line-height: 1.2; letter-spacing: .5px; color: var(--muted); text-align: right; }
+  @media (min-width: 700px) { .proj-cab-topo { display: block; flex: 1 1 200px; } .proj-cab-campos { flex: 0 0 346px; } }
   @media (min-width: 700px) {
     .proj-ex-topo { flex: 1 1 200px; }
     .proj-ex-campos { flex: 0 0 346px; order: 2; }
@@ -1183,7 +1190,7 @@ var _HOST_CLAUDE = !!(window.claude && typeof window.claude.use === 'function');
   <div class="header-brand">
     <div class="logo">TREINO</div>
     <div class="header-meta">
-      <span class="header-version">v0.9.2.69</span>
+      <span class="header-version">v0.9.2.70</span>
       <span id="dbStamp" title="Última atualização dos dados">⟳ —</span>
     </div>
   </div>
@@ -1278,22 +1285,22 @@ var _HOST_CLAUDE = !!(window.claude && typeof window.claude.use === 'function');
 
 
     <div class="perfil-section">
-      <div class="perfil-section-title">CONFIGURAÇÃO DE RELOCAMENTO</div>
-      <div style="font-family:DM Mono,monospace;font-size:11px;color:var(--muted);margin-bottom:16px">Define a ordem em que as séries se revezam.</div>
+      <div class="perfil-section-title">ORDEM DOS TREINOS</div>
+      <div style="font-family:DM Mono,monospace;font-size:11px;color:var(--muted);margin-bottom:16px">Define a ordem em que os treinos se revezam.</div>
 
       <div class="perfil-field full" style="margin-bottom:16px">
-        <label>Séries da fila principal <span style="font-family:DM Mono,monospace;font-size:10px;color:var(--muted)">(seguem ordem circular)</span></label>
+        <label>Treinos da fila principal <span style="font-family:DM Mono,monospace;font-size:10px;color:var(--muted)">(seguem ordem circular)</span></label>
         <div id="config-fila-principal" style="display:flex;flex-direction:column;gap:6px;margin-top:8px"></div>
-        <div style="font-family:DM Mono,monospace;font-size:10px;color:var(--muted);margin-top:6px">Marque as séries que entram na fila circular e defina a ordem.</div>
+        <div style="font-family:DM Mono,monospace;font-size:10px;color:var(--muted);margin-top:6px">Marque os treinos que entram na fila circular e defina a ordem.</div>
       </div>
 
       <div class="perfil-field full" style="margin-bottom:16px">
-        <label>Séries intercaladas <span style="font-family:DM Mono,monospace;font-size:10px;color:var(--muted)">(inseridas a cada N treinos da fila principal)</span></label>
+        <label>Treinos intercalados <span style="font-family:DM Mono,monospace;font-size:10px;color:var(--muted)">(inseridos a cada N treinos da fila principal)</span></label>
         <div id="config-intercaladas" style="display:flex;flex-direction:column;gap:6px;margin-top:8px"></div>
       </div>
 
       <div class="perfil-field full" style="margin-bottom:16px">
-        <label>Séries complementares <span style="font-family:DM Mono,monospace;font-size:10px;color:var(--muted)">(mescladas com outros treinos, sem dia fixo — ex: Core)</span></label>
+        <label>Treinos complementares <span style="font-family:DM Mono,monospace;font-size:10px;color:var(--muted)">(entram junto com outros treinos, sem vez própria — ex: Core)</span></label>
         <div id="config-complementares" style="display:flex;flex-direction:column;gap:6px;margin-top:8px"></div>
       </div>
 
@@ -1561,7 +1568,7 @@ function buildSerieHTML(s) {
 
   return `
     <div class="serie-header">
-      <span class="serie-label">SÉRIE</span>
+      <span class="serie-label">TREINO</span>
       <input class="serie-name-edit" value="${escHtml(s.name)}" oninput="updateSerieName('${s.id}',this.value)" />
       <span class="serie-last-done">ÚLTIMO TREINO: <span>${lastDate}</span></span>
     </div>
@@ -1782,7 +1789,7 @@ function removeSerie(serieId) {
   ], function() {
     state.series = state.series.filter(function(x) { return x.id !== serieId; });
     saveState();
-    toast('Série removida ✓');
+    toast('Treino removido ✓');
     if (state.series.length > 0) {
       switchTab('workout-' + state.series[0].id);
     } else {
@@ -1799,13 +1806,13 @@ function openAddSerie() {
   ], data => {
     var newId = uid();
     state.series.push({
-      id: newId, name: (data.name||'Nova Série').toUpperCase(), label: (data.label||'?').toUpperCase(),
+      id: newId, name: (data.name||'Novo Treino').toUpperCase(), label: (data.label||'?').toUpperCase(),
       lastDone: null, variants: ['Principal'], activeVariant: 0, exercises: []
     });
     saveState();
     switchTab('workout-' + newId);
     renderTabs();
-    toast('Série criada');
+    toast('Treino criado');
   });
 }
 
@@ -1813,13 +1820,13 @@ function openAddSerieMista() {
   // Etapa 1: nome, label e origem
   var seriesExistentes = (state.series || []).filter(function(s) { return s.id !== 'score'; });
 
-  openModal('NOVA SÉRIE MISTA', [
+  openModal('NOVO TREINO MISTO', [
     { label:'LETRA/LABEL', key:'label', type:'text', placeholder:'Ex: E' },
     { label:'NOME', key:'name', type:'text', placeholder:'Ex: Full Body' },
     { label:'ORIGEM DOS EXERCÍCIOS', key:'origem', type:'select', options:[
       { value:'todos', label:'Incluir todos os exercícios da base atual' },
       { value:'selecionar', label:'Selecionar exercícios da base atual' },
-      { value:'limpa', label:'Começar com série limpa (sem exercícios)' },
+      { value:'limpa', label:'Começar com um treino vazio (sem exercícios)' },
     ]},
   ], function(data) {
     var label = (data.label || '?').toUpperCase();
@@ -1903,7 +1910,7 @@ function criarSerieMista(label, name, exercises) {
   saveState();
   switchTab('workout-' + newId);
   renderTabs();
-  toast('Série mista "' + label + ' — ' + name + '" criada com ' + exercises.length + ' exercício(s)');
+  toast('Treino misto "' + label + ' — ' + name + '" criado com ' + exercises.length + ' exercício(s)');
 }
 
 // ─────────────────────────── CICLOS ───────────────────────────
@@ -2220,13 +2227,13 @@ function renderBiblioteca(activeId) {
   if (!(state.series || []).length) {
     bibTabs.innerHTML = '';
     var bNova = document.createElement('button');
-    bNova.className = 'bib-tab'; bNova.style.color = 'var(--accent)'; bNova.textContent = '+ SÉRIE';
+    bNova.className = 'bib-tab'; bNova.style.color = 'var(--accent)'; bNova.textContent = '+ TREINO';
     bNova.onclick = function() { openAddSerie(); };
     bibTabs.appendChild(bNova);
     bibContent.innerHTML = '<div style="padding:24px 4px;font-family:DM Sans,sans-serif;font-size:14px;color:var(--muted);line-height:1.6">' +
-      'Sua Biblioteca ainda está vazia. A IA pode montar o seu treino a partir de algumas perguntas.' +
+      'Sua Biblioteca ainda está vazia. A IA pode montar os seus treinos a partir de algumas perguntas.' +
       '<button class="ob-principal" style="display:block;width:100%;margin-top:14px" onclick="onboardingAbrir()">MONTAR MEU TREINO</button>' +
-      '<div style="margin-top:10px;font-size:12px">Ou crie as séries à mão em "+ SÉRIE".</div></div>';
+      '<div style="margin-top:10px;font-size:12px">Ou crie os treinos à mão em "+ TREINO".</div></div>';
     return;
   }
 
@@ -2279,7 +2286,7 @@ function renderBiblioteca(activeId) {
   var btnAdd = document.createElement('button');
   btnAdd.className = 'bib-tab';
   btnAdd.style.color = 'var(--accent)';
-  btnAdd.textContent = '+ SÉRIE ▾';
+  btnAdd.textContent = '+ TREINO ▾';
   btnAdd.onclick = function() {
     var drop = document.querySelector('.serie-add-drop');
     var isOpen = drop.classList.contains('open');
@@ -2295,8 +2302,8 @@ function renderBiblioteca(activeId) {
   drop.className = 'serie-add-drop mobile-menu-dropdown';
   drop.style.cssText = 'min-width:160px';
   drop.innerHTML =
-    '<button class="mobile-menu-item" onclick="openAddSerie()">+ SÉRIE NORMAL</button>' +
-    '<button class="mobile-menu-item" style="color:#a855f7" onclick="openAddSerieMista()">+ SÉRIE MISTA</button>';
+    '<button class="mobile-menu-item" onclick="openAddSerie()">+ TREINO NORMAL</button>' +
+    '<button class="mobile-menu-item" style="color:#a855f7" onclick="openAddSerieMista()">+ TREINO MISTO</button>';
   btnAddWrap.appendChild(btnAdd);
   btnAddWrap.appendChild(drop);
   bibTabs.appendChild(btnAddWrap);
@@ -2335,7 +2342,7 @@ function buildCoreHTML() {
 
   return `
     <div class="serie-header">
-      <span class="serie-label">SÉRIE</span>
+      <span class="serie-label">TREINO</span>
       <input class="serie-name-edit" value="CORE" readonly style="cursor:default;pointer-events:none" />
       <span class="serie-last-done">Exercícios distribuídos entre os treinos A, B, C, D</span>
     </div>
@@ -3603,10 +3610,10 @@ function abrirRegistroTreino(labelForcado) {
   var p = _proximoTreino();
   var label = labelForcado || (dec ? dec.label : null) || p.label;
   var s = (state.series || []).find(function(x) { return x.label === label; });
-  if (!s) { toast('Série não encontrada'); return; }
+  if (!s) { toast('Treino não encontrado'); return; }
 
   var exs = _exerciciosDaSessao(s);
-  if (!exs.length) { toast('Série sem exercícios na Biblioteca'); return; }
+  if (!exs.length) { toast('Treino sem exercícios na Biblioteca'); return; }
 
   // O que foi marcado no painel durante o treino chega marcado aqui. Quem não foi tocado entra
   // como feito, que é o caso comum — desmarca-se o que não saiu.
@@ -3654,7 +3661,7 @@ function _renderRegistroTreino() {
   var dataStr = p2(hoje.getDate()) + '/' + p2(hoje.getMonth() + 1) + '/' + hoje.getFullYear();
   var horaStr = p2(hoje.getHours()) + ':' + p2(hoje.getMinutes());
 
-  document.getElementById('modal-title').textContent = 'REGISTRAR ' + r.label;
+  document.getElementById('modal-title').textContent = 'SALVAR TREINO ' + r.label;
   document.getElementById('modal-body').innerHTML =
     '<div style="font-family:DM Sans,sans-serif;font-size:12px;color:var(--muted);margin-bottom:10px">' +
       escHtml(r.nome || '') + ' \u00b7 ' + feitos + '/' + exs.length + ' exercícios</div>' +
@@ -3694,7 +3701,7 @@ function _renderRegistroTreino() {
 
   modalCallback = _aplicarRegistroTreino;
   var cb = document.getElementById('modal-confirm');
-  if (cb) { cb.style.display = ''; cb.textContent = 'REGISTRAR'; cb.onclick = modalCallback; }
+  if (cb) { cb.style.display = ''; cb.textContent = 'SALVAR'; cb.onclick = modalCallback; }
 }
 
 // ═══ BIBLIOTECA SEGUE O HISTÓRICO (v0.9.2.13) ═══
@@ -3777,7 +3784,7 @@ function _aplicarRegistroTreino() {
   var semCarga = (r.exercicios || s.exercises || []).filter(function(ex, i) {
     return r.marcados[i] && _cargaATestar(_projWeight(ex));
   }).map(function(ex) { return ex.name; });
-  if (semCarga.length) { toast('Antes de registrar, anote no treino a carga que você usou em: ' + semCarga.join(', ')); return; }
+  if (semCarga.length) { toast('Antes de salvar, anote no treino a carga que você usou em: ' + semCarga.join(', ')); return; }
 
   pushUndo('Registrar treino: ' + r.label);
 
@@ -3814,7 +3821,7 @@ function _aplicarRegistroTreino() {
   saveState();
   closeModal();
   renderAgendaLinear();   // o card do próximo treino avança sozinho: a rotação vem do histórico
-  toast('Registrado \u2713');
+  toast('Treino salvo \u2713');
 }
 
 // Pedal autônomo (Etapa 3): sem dia de plano, com data própria.
@@ -4030,8 +4037,8 @@ function trocarSerieTreino() {
   var dec = state.proximoDecidido;
   if (!dec) return;
   if (dec.treino) {
-    openModal('TROCAR SÉRIE', [{ label: 'Descartar o treino projetado de ' + dec.label +
-      ' e escolher outra série?', key: '_', type: 'hidden' }], function() { limparDecisaoTreino(); });
+    openModal('TROCAR TREINO', [{ label: 'Descartar o treino montado de ' + dec.label +
+      ' e escolher outro?', key: '_', type: 'hidden' }], function() { limparDecisaoTreino(); });
     return;
   }
   limparDecisaoTreino();
@@ -4045,10 +4052,18 @@ function limparDecisaoTreino() {
   renderAgendaLinear();
 }
 
+// Um toque (v0.9.2.70): escolhe o treino e a IA já monta o do dia. Sem chave de API só escolhe,
+// e o cartão oferece MONTAR TREINO DE HOJE para quando houver.
+function montarTreino(label) {
+  _aplicarDecisaoTreino(label, '', 'usuario');
+  if (!getApiKey()) { toast('Cadastre a chave da API no Perfil para a IA montar o treino'); return; }
+  projetarTreino();
+}
+
 // Escolha manual — o caminho de "quero treinar pernas mesmo sabendo que estão fadigadas".
 function abrirEscolhaSerie() {
   var series = (state.series || []).filter(function(x) { return x.id !== 'score'; });
-  if (!series.length) { toast('Nenhuma série configurada'); return; }
+  if (!series.length) { toast('Nenhum treino configurado'); return; }
   var rot = null;
   try { rot = _proximoTreino().label; } catch (e) {}
 
@@ -4057,7 +4072,7 @@ function abrirEscolhaSerie() {
     '<div style="display:flex;flex-direction:column;gap:6px">' +
     series.map(function(x) {
       var daVez = x.label === rot;
-      return '<button onclick="_aplicarDecisaoTreino(\'' + x.label + '\',\'\',\'usuario\')" ' +
+      return '<button onclick="montarTreino(\'' + x.label + '\')" ' +
         'style="display:flex;align-items:center;gap:8px;text-align:left;padding:10px 12px;border-radius:8px;' +
         'border:1px solid ' + (daVez ? 'var(--accent)' : 'var(--border)') + ';background:var(--surface2);' +
         'color:var(--text);cursor:pointer;font-family:DM Sans,sans-serif;font-size:13px">' +
@@ -4407,11 +4422,12 @@ function _dicaDoCartao(dec, p) {
   var b = function(t) { return '<b>' + escHtml(t) + '</b>'; };
   if (!dec) {
     if (p.serie && !v['agenda-treinar']) return { id: 'agenda-treinar', onde: 'antesBotoes', alvo: 'treinar',
-      html: _dicaHTML('agenda-treinar', 'Comece por aqui. As séries se revezam numa fila, sempre na mesma ordem. Toque em ' +
-        b('TREINAR ' + p.label) + ' para fazer a série da vez, ou em ' + b('ESCOLHER OUTRA') + ' se hoje preferir outra.') };
+      html: _dicaHTML('agenda-treinar', 'Comece por aqui. Os seus treinos (A, B, C...) se revezam numa fila, sempre na mesma ordem. ' +
+        'Toque em ' + b('MONTAR TREINO ' + p.label) + ': a IA escolhe os exercícios de hoje, com séries, repetições e descanso. ' +
+        'Leva alguns segundos. Se hoje preferir outro treino, toque em ' + b('ESCOLHER OUTRO') + '.') };
     if (d.registrou && !v['pos-registro']) return { id: 'pos-registro', onde: 'antesBotoes', alvo: null,
-      html: _dicaHTML('pos-registro', 'Treino salvo! A fila andou' + (p.label ? ' e agora é a vez da ' + b(p.label) : '') + '. ' +
-        'O ciclo é sempre o mesmo: escolher a série, projetar, treinar e registrar. Na Biblioteca ficam os exercícios de cada série; ' +
+      html: _dicaHTML('pos-registro', 'Treino salvo! A fila andou' + (p.label ? ' e agora é a vez do treino ' + b(p.label) : '') + '. ' +
+        'O ciclo é sempre o mesmo: montar o treino, treinar e salvar. Na Biblioteca ficam os exercícios de cada treino; ' +
         'no Perfil, os dados que a IA usa para montar os treinos.', '', true) };
     return null;
   }
@@ -4420,25 +4436,28 @@ function _dicaDoCartao(dec, p) {
   if (projetando) return null;
   if (!tp) {
     if (v['agenda-projetar']) return null;
+    // Com o passo único (v0.9.2.70) este estado só aparece quando a IA não montou o treino
+    // (sem chave, erro, ou treino escolhido pelo chat).
     return { id: 'agenda-projetar', onde: 'antesBotoes', alvo: 'projetar',
-      html: _dicaHTML('agenda-projetar', 'Agora toque em ' + b('PROJETAR TREINO') + '. A IA escolhe os exercícios de hoje dentro da série ' +
-        escHtml(dec.label) + ', com séries, repetições e descanso. Leva alguns segundos.') };
+      html: _dicaHTML('agenda-projetar', 'Toque em ' + b('MONTAR TREINO DE HOJE') + ': a IA escolhe os exercícios de hoje do treino ' +
+        escHtml(dec.label) + ', com séries, repetições e descanso.') };
   }
   var algumFeito = (tp.exercicios || []).some(function(x) { return x && x.status === 'done'; });
   if (algumFeito && !v['proj-registrar']) return { id: 'proj-registrar', onde: 'antesBotoes', alvo: 'registrar',
-    html: _dicaHTML('proj-registrar', 'Terminou? Toque em ' + b('REGISTRAR ' + dec.label) + ' para salvar o treino. ' +
-      'As cargas que você anotou viram a referência das próximas projeções.') };
+    html: _dicaHTML('proj-registrar', 'Terminou? Toque em ' + b('CONCLUIR E SALVAR') + '. ' +
+      'As cargas que você anotou viram a referência dos próximos treinos.') };
   if (!algumFeito && !v['proj-usar']) return { id: 'proj-usar', onde: 'antesPainel', alvo: null,
     html: _dicaHTML('proj-usar', 'Este é o seu treino de hoje.' +
       '<br>• Toque no ' + b('nome') + ' de um exercício para ver o desenho e como fazer.' +
-      '<br>• No campo do meio, anote a ' + b('carga') + ' que usou. Onde estiver "a testar", comece leve e suba até o peso em que sobram 2 ou 3 repetições.' +
-      '<br>• No quadrado da direita, marque ' + b('✓') + ' o que fez.' +
+      '<br>• ' + b('3x10') + ' quer dizer 3 séries de 10 repetições; o último campo é o descanso entre as séries.' +
+      '<br>• Em ' + b('CARGA') + ', anote o peso que usou. Onde estiver "a testar", comece leve e suba até o peso em que sobram 2 ou 3 repetições.' +
+      '<br>• No quadrado ' + b('FEITO') + ', marque ✓ o que fez.' +
       '<br>• Dúvidas ou trocas: pergunte no chat aqui embaixo.') };
   return null;
 }
 function _dicaBibliotecaHTML() {
   if (!_dicasAtivas() || _dicaJaVista('biblioteca')) return '';
-  return _dicaHTML('biblioteca', 'Aqui ficam as séries do seu treino e os exercícios de cada uma: é o repertório de onde a IA ' +
+  return _dicaHTML('biblioteca', 'Aqui ficam os seus treinos (A, B, C...) e os exercícios de cada um: é a lista de onde a IA ' +
     'escolhe o treino do dia. Use <b>+ EXERCÍCIO</b> para acrescentar e a seta <b>▾</b> de um exercício para ver anotações ou removê-lo.', 'dica-bib');
 }
 
@@ -4685,7 +4704,7 @@ function _obEscolherNivel(nivel) {
 }
 function _perfilVal(k) { return String((state.perfil || {})[k] || ''); }
 function onboardingAbrir() {
-  if ((state.series || []).length) { toast('Sua Biblioteca já tem séries'); return; }
+  if ((state.series || []).length) { toast('Sua Biblioteca já tem treinos'); return; }
   _obResp = { objetivos: '', sexo: _perfilVal('sexo'), idade: _perfilVal('idade'), peso: _perfilVal('peso'), altura: _perfilVal('altura'), nivel: null, atual: '', temAtual: null, dias: null, local: _academia().tipo || 'completa', academia: _academia().nome || '', lesoes: '' };
   _obPasso = 'intro'; _obPilha = []; _obResultado = null; _obErro = ''; _obTrocarChave = false;
   var cb = document.getElementById('modal-confirm');
@@ -4838,7 +4857,7 @@ function _obRender() {
     h = (m.divisao ? '<div class="ob-serie-t" style="margin:0">' + escHtml(m.divisao.toUpperCase()) + '</div>' : '') +
       (m.explicacao ? '<p class="ob-txt">' + escHtml(m.explicacao) + '</p>' : '') +
       '<p class="ob-txt" style="font-size:12px">Os treinos se revezam nessa ordem e o Core entra junto com qualquer um. ' +
-      'Antes de cada sessão, a IA escolhe os exercícios do dia dentro da série. ' +
+      'No dia de treinar, a IA escolhe os exercícios do dia entre os do treino da vez. ' +
       (m.series.some(function(s) { return s.exercises.some(function(e) { return e.weight && e.weight !== '—'; }); })
         ? 'As cargas que você informou já entram; as outras ficam em aberto até o primeiro registro.</p>'
         : 'As cargas ficam em aberto: comece leve e registre o que fez.</p>') +
@@ -4861,7 +4880,7 @@ function _obRender() {
   var caixa = document.querySelector('#modal .modal'); if (caixa) caixa.scrollTop = 0;
 }
 function _obConfirmar() {
-  if ((state.series || []).length) { closeModal(); toast('Sua Biblioteca já tem séries'); return; }
+  if ((state.series || []).length) { closeModal(); toast('Sua Biblioteca já tem treinos'); return; }
   var r = _obResp, m = _obResultado;
   if (!m) return;
   pushUndo('Montar treino inicial');
@@ -4884,7 +4903,7 @@ function _obConfirmar() {
   closeModal();
   renderTabs();
   switchTab('agenda');
-  toast('Treino montado: ' + m.series.length + ' séries');
+  toast('Treinos montados: ' + m.series.length);
 }
 
 function renderAcademia() {
@@ -5040,8 +5059,14 @@ function _painelProjecao(dec) {
     '<div style="padding-top:8px;border-top:1px solid var(--border)">' +
       (tp.observacoes ? '<div style="font-family:DM Sans,sans-serif;font-size:12px;color:var(--text);' +
         'line-height:1.45;margin-bottom:8px">' + escHtml(tp.observacoes) + '</div>' : '') +
-      '<div style="font-family:DM Mono,monospace;font-size:10px;color:var(--muted);margin:0 0 4px">' +
-        'Toque no nome do exercício para ver como fazer e alternativas.</div>' +
+      '<div style="font-family:DM Mono,monospace;font-size:10px;color:var(--muted);margin:0 0 4px;line-height:1.5">' +
+        'Toque no nome do exercício para ver como fazer e alternativas. No quadrado da direita, um toque marca \u2713 feito; outro, \u2715 pulado.</div>' +
+      // Títulos dos campos (v0.9.2.70): sem eles, "3x10 · a testar · 90s" não dizia nada a quem começa.
+      '<div class="proj-cab" aria-hidden="true"><span class="proj-cab-alca"></span><div class="proj-cab-corpo">' +
+        '<span class="proj-cab-topo"></span><span class="proj-cab-campos">' +
+        '<span style="flex:0 0 48px">S\u00c9RIES<br>\u00d7 REPS</span><span style="flex:1 1 auto">CARGA</span>' +
+        '<span style="flex:0 0 46px;letter-spacing:0">DESCANSO</span><span style="flex:0 0 40px;margin-left:6px;text-align:center">FEITO</span>' +
+      '</span></div></div>' +
       linhas + addSel +
     '</div></div>';
 }
@@ -5062,7 +5087,7 @@ function _ondeEstaNaBiblioteca(nomes) {
         if (String(e.name || '').trim().toLowerCase() === k) achou = sr.label;
       });
     });
-    return nome + (achou ? ' (está na série ' + achou + ')' : ' (não está na Biblioteca)');
+    return nome + (achou ? ' (está no treino ' + achou + ')' : ' (não está na Biblioteca)');
   });
 }
 
@@ -5284,7 +5309,7 @@ function _chatPendenteHTML() {
   var itens = [];
   if (p.tipo === 'ajustes') itens = p.passos.map(function(x) { return x.txt; });
   else if (p.tipo === 'decisao') itens = ['Definir o próximo treino como ' + nomeDe(p.label) + (p.motivo ? ': ' + p.motivo : '')];
-  else if (p.tipo === 'projetar') itens = [(p.decidir ? 'Definir ' + nomeDe(p.label) + ' como próximo treino e projetar' : 'Projetar o treino de ' + nomeDe(p.label))];
+  else if (p.tipo === 'projetar') itens = [(p.decidir ? 'Escolher ' + nomeDe(p.label) + ' e montar o treino de hoje' : 'Montar o treino de hoje de ' + nomeDe(p.label))];
   var titulo = p.tipo === 'ajustes' ? 'ALTERAÇÕES PROPOSTAS' : 'PROPOSTA';
   return '<div style="margin-top:8px;padding:10px;border:1px solid var(--accent);border-radius:8px;background:var(--surface2)">' +
     '<div style="font-family:DM Mono,monospace;font-size:10px;letter-spacing:1px;color:var(--accent);margin-bottom:6px">' + titulo + '</div>' +
@@ -5388,6 +5413,8 @@ function _sistemaChatTreino() {
     _estadoProximoTreinoTexto(dec),
     'COMO RESPONDER:\n' +
     '- Português, direto. Respostas curtas — até 6 linhas — salvo se o usuário pedir detalhe.\n' +
+    '- Vocabulário da tela: chame as séries A, B, C... de "treino A", "treino B"; use "série" só no sentido de séries e repetições (3 séries de 10). ' +
+    'O treino projetado aparece na tela como "treino de hoje" ou "treino montado"; não use "projetar" nem "projeção" com o usuário.\n' +
     '- Texto simples, sem markdown: nada de #, ** ou tabelas. Listas com "- " quando ajudarem.\n' +
     '- DADOS: histórico, progressão de carga, core, ciclismo e exercícios da Biblioteca NÃO estão neste texto. ' +
     'Quando a pergunta depender deles, consulte com as ferramentas ANTES de responder, e só o necessário ' +
@@ -5765,8 +5792,10 @@ function renderProximoTreino() {
   var linha = function(cor, txt) {
     return '<span style="font-family:DM Mono,monospace;font-size:10px;color:' + cor + '">' + txt + '</span>';
   };
-  var acao = function(fn, txt, cor, alvo) {
-    return '<button class="agenda-action-btn' + (alvo ? ' dica-alvo' : '') + '" style="flex:1;min-width:132px' +
+  // `cheio`: ação principal, na linha inteira e com quebra de texto (não estoura em celular estreito).
+  var acao = function(fn, txt, cor, alvo, cheio) {
+    return '<button class="agenda-action-btn' + (alvo ? ' dica-alvo' : '') + '" style="' +
+      (cheio ? 'flex:1 1 100%;min-height:42px;white-space:normal;font-size:12px;background:rgba(232,255,60,.07)' : 'flex:1;min-width:132px') +
       (cor ? ';border-color:' + cor + ';color:' + cor : '') + '" onclick="' + fn + '">' + txt + '</button>';
   };
 
@@ -5783,14 +5812,16 @@ function renderProximoTreino() {
       (cargaPedal ? linha('var(--bike-chuva)', '\ud83d\udeb2 ' + escHtml(cargaPedal)) : '');
     var tp = dec.treino;
     var projetando = state._projecaoPendente && state._projecaoPendente.label === dec.label;
-    if (tp) rodape += linha('var(--accent)', '\u25b8 ' + escHtml(tp.foco || 'Treino projetado'));
-    if (projetando) rodape += linha('var(--accent)', '\u23f3 Projetando no servidor \u2014 pode bloquear o celular ou fechar o app.');
+    if (tp) rodape += linha('var(--accent)', '\u25b8 ' + escHtml(tp.foco || 'Treino montado'));
+    if (projetando) rodape += linha('var(--accent)', '\u23f3 A IA est\u00e1 montando o treino \u2014 pode bloquear o celular ou fechar o app.');
+    // Nomes que dizem o que fazem (v0.9.2.70). CONCLUIR E SALVAR só aparece quando existe o treino
+    // do dia: antes dele, "registrar o quê?". Lançar sem a IA continua na barra ACRESCENTAR.
     botoes =
-      acao('abrirRegistroTreino()', '\u2b24 REGISTRAR ' + escHtml(dec.label), '', alvo('registrar')) +
-      (projetando ? '<button class="agenda-action-btn" disabled style="flex:1;min-width:132px;opacity:.6">\u23f3 PROJETANDO\u2026</button>'
-          : tp ? acao('projetarTreino()', '\u21ba REPROJETAR', 'var(--accent)')
-          : acao('projetarTreino()', '\u2726 PROJETAR TREINO', 'var(--accent)', alvo('projetar'))) +
-      acao('trocarSerieTreino()', '\u21c4 TROCAR S\u00c9RIE', 'var(--muted)');
+      (tp ? acao('abrirRegistroTreino()', '\u2713 CONCLUIR E SALVAR', 'var(--accent)', alvo('registrar'), true) : '') +
+      (projetando ? '<button class="agenda-action-btn" disabled style="flex:1;min-width:132px;opacity:.6">\u23f3 MONTANDO\u2026</button>'
+          : tp ? acao('projetarTreino()', '\u21ba MONTAR DE NOVO', 'var(--muted)')
+          : acao('projetarTreino()', '\u2726 MONTAR TREINO DE HOJE', 'var(--accent)', alvo('projetar'), true)) +
+      acao('trocarSerieTreino()', '\u21c4 TROCAR TREINO', 'var(--muted)');
   } else {
     // EM ABERTO. A série da vez pela fila vira o botão principal (v0.9.2.66): nos 30 treinos até
     // 23/12/2026, 26 seguiram a ordem da fila. A linha "a vez seria de X" saiu porque o botão já diz.
@@ -5805,16 +5836,18 @@ function renderProximoTreino() {
     // ainda só aparecia no ramo EM ABERTO, como se registrar um pedal dependesse de não ter
     // série decidida. Duas portas para a mesma sala, uma delas intermitente.
     // Sem AVALIAR (v0.9.2.66): a sugestão da IA ficou com o chat logo abaixo ("qual treino faço
-    // hoje?" → propor_serie), que faz o mesmo com conversa. O botão de um toque segue a fila.
-    // O botão principal ocupa a linha inteira e quebra o texto: nomes de série como
-    // "PEITO / OMBROS / TRÍCEPS" não cabem em meia largura.
+    // hoje?" → propor_serie), que faz o mesmo com conversa.
+    // Um passo só (v0.9.2.70): "TREINAR A" só escolhia a letra e a pessoa caía num segundo botão,
+    // PROJETAR TREINO, de nome opaco. Agora um toque escolhe e a IA já monta o treino do dia.
+    // O botão ocupa a linha inteira e quebra o texto: nomes como "PEITO / OMBROS / TRÍCEPS" não
+    // cabem em meia largura.
     botoes = (p.serie
       ? '<button class="agenda-action-btn' + (alvo('treinar') ? ' dica-alvo' : '') + '" style="flex:1 1 100%;min-height:42px;white-space:normal;font-size:12px;' +
           'border-color:var(--accent);color:var(--accent);background:rgba(232,255,60,.07)" ' +
-          'onclick="_aplicarDecisaoTreino(\'' + p.label + '\',\'\',\'usuario\')">' +
-          '\u25b6 TREINAR ' + escHtml(p.label + (p.serie.name ? ' \u2014 ' + p.serie.name : '')) + '</button>' +
-        acao('abrirEscolhaSerie()', 'ESCOLHER OUTRA')
-      : acao('abrirEscolhaSerie()', 'ESCOLHER S\u00c9RIE', 'var(--accent)'));
+          'onclick="montarTreino(\'' + p.label + '\')">' +
+          '\u25b6 MONTAR TREINO ' + escHtml(p.label + (p.serie.name ? ' \u2014 ' + p.serie.name : '')) + '</button>' +
+        acao('abrirEscolhaSerie()', 'ESCOLHER OUTRO')
+      : acao('abrirEscolhaSerie()', 'ESCOLHER TREINO', 'var(--accent)'));
   }
 
   rodape += (p.ultimo
@@ -6406,9 +6439,9 @@ async function projetarTreino() {
   var dec = _serieDecidida();
   if (!dec) { toast('Defina o próximo treino primeiro'); return; }
   var serie = (state.series || []).find(function(x) { return x.label === dec.label; });
-  if (!serie) { toast('Série não encontrada'); return; }
+  if (!serie) { toast('Treino não encontrado'); return; }
   var exs = _catalogoDaSessao(serie);
-  if (!exs.length) { toast('Série sem exercícios na Biblioteca'); return; }
+  if (!exs.length) { toast('Treino sem exercícios na Biblioteca'); return; }
 
   var lista = exs.map(function(e) {
     // `atual` vem do HISTÓRICO, não da Biblioteca — fonte única. Com a data junto, a IA não
@@ -6458,7 +6491,9 @@ async function projetarTreino() {
     'EXCEÇÃO: exercício marcado A TESTAR não tem carga de referência nenhuma. NÃO estime carga para ele, ' +
     'nem pelo perfil: "weight" = "a testar" e, na obs, a orientação de calibração em uma frase (começar leve ' +
     'e subir até a carga em que completa as repetições sobrando 2 ou 3, e anotar essa carga). ' +
-    'Inclua "rest" (descanso entre séries) em cada um.\n\n' +
+    'Inclua "rest" (descanso entre séries) em cada um.\n' +
+    'O foco e as observações aparecem na tela para o usuário: lá, chame as séries A, B, C... de "treino A", "treino B", ' +
+    'use "série" só no sentido de séries e repetições, e não use as palavras "projetar" ou "projeção".\n\n' +
     _notacaoCargas() + '\n\n' + _contextoTreino();
 
   var pedido = { model: _modelo('analise'), max_tokens: 8000,
@@ -6470,7 +6505,7 @@ async function projetarTreino() {
   // Sem sessão (ou se a função falhar ao receber o pedido), o caminho direto de antes.
   if (await _projetarNoServidor(pedido, dec.label)) return;
 
-  toast('Projetando…');
+  toast('Montando o treino…');
   try {
     var resp = await _fetchAnthropic({
       method: 'POST',
@@ -6481,7 +6516,7 @@ async function projetarTreino() {
     var data = await resp.json();
     _aplicarRespostaProjecao(data, dec.label);
   } catch (e) {
-    toast('Erro ao projetar: ' + (e && e.message ? e.message : 'desconhecido'));
+    toast('Erro ao montar o treino: ' + (e && e.message ? e.message : 'desconhecido'));
   }
 }
 
@@ -6491,7 +6526,7 @@ async function projetarTreino() {
 function _aplicarRespostaProjecao(data, label) {
   var dec = _serieDecidida();
   if (!dec || dec.label !== label) {
-    toast('Projeção de ' + label + ' descartada: o próximo treino mudou');
+    toast('Treino ' + label + ' descartado: você trocou de treino');
     return false;
   }
   var serie = (state.series || []).find(function(x) { return x.label === dec.label; });
@@ -6504,7 +6539,7 @@ function _aplicarRespostaProjecao(data, label) {
     if (m) { try { obj = JSON.parse(m[0]); } catch (e2) {} }
   }
   var tp = obj && obj.treinoProjetado;
-  if (!tp || !tp.exercicios || !tp.exercicios.length) { toast(_motivoFalhaAPI(data) ? 'Falha na IA: ' + _motivoFalhaAPI(data) : 'Não consegui interpretar a projeção'); return false; }
+  if (!tp || !tp.exercicios || !tp.exercicios.length) { toast(_motivoFalhaAPI(data) ? 'Falha na IA: ' + _motivoFalhaAPI(data) : 'Não consegui ler o treino que a IA montou'); return false; }
 
   // Guarda so o que casa com a Biblioteca. Exercicio inventado pelo modelo nao entra: o
   // registro grava o que existe na serie, e um nome solto viraria carga orfa.
@@ -6532,18 +6567,18 @@ function _aplicarRespostaProjecao(data, label) {
              rest: x.rest || '', obs: x.obs || '' };
   });
   if (!itens.length) {
-    _projChatAviso('A projeção não bateu com a Biblioteca. Nenhum destes existe no catálogo de ' +
+    _projChatAviso('O treino montado não bateu com a Biblioteca. Nenhum destes existe no treino ' +
                    dec.label + ' + Core: ' + (recusados.join('; ') || '—') + '.');
     return false;
   }
   if (recusados.length) {
-    _projChatAviso('Projetei ' + itens.length + ' exercício' + (itens.length === 1 ? '' : 's') +
+    _projChatAviso('Montei ' + itens.length + ' exercício' + (itens.length === 1 ? '' : 's') +
       '. Deixei de fora, por não estar' + (recusados.length === 1 ? '' : 'em') +
       ' no catálogo de ' + dec.label + ' + Core: ' + _ondeEstaNaBiblioteca(recusados).join('; ') + '.');
   }
   // Rede de seguranca visivel: se voltar o catalogo inteiro, o usuario fica sabendo na hora em
   // vez de descobrir abrindo um treino de 16 exercicios.
-  if (itens.length > 10) toast('Atenção: projeção com ' + itens.length + ' exercícios');
+  if (itens.length > 10) toast('Atenção: treino montado com ' + itens.length + ' exercícios');
 
   pushUndo('Projetar treino');
   state.proximoDecidido.treino = {
@@ -6552,7 +6587,7 @@ function _aplicarRespostaProjecao(data, label) {
   };
   saveState();
   renderAgendaLinear();
-  toast('Treino projetado ✓');
+  toast('Treino montado ✓');
   return true;
 }
 
@@ -6585,7 +6620,7 @@ async function _projetarNoServidor(pedido, label) {
     state._projecaoPendente = { id: r.data.id, label: label, em: new Date().toISOString() };
     saveState();
     renderAgendaLinear();
-    toast('Projetando no servidor — pode bloquear o celular');
+    toast('A IA está montando o treino — pode bloquear o celular');
     _acompanharProjecao();
     return true;
   } catch (e) {
@@ -6620,7 +6655,7 @@ async function _acompanharProjecao() {
   var linha = q.data;
   if (!linha) {
     _encerrarProjecaoPendente(pend.id);
-    toast('A projeção não está mais no servidor. Projete de novo.');
+    toast('O treino montado não está mais no servidor. Monte de novo.');
     return;
   }
   if (linha.status === 'pronta') {
@@ -6636,7 +6671,7 @@ async function _acompanharProjecao() {
   }
   if (Date.now() - new Date(pend.em).getTime() > _PROJ_LIMITE_MS) {
     _encerrarProjecaoPendente(pend.id);
-    toast('A projeção não voltou do servidor a tempo. Projete de novo.');
+    toast('O treino não voltou do servidor a tempo. Monte de novo.');
     return;
   }
   if (document.visibilityState === 'visible') _projTimer = setTimeout(_acompanharProjecao, _PROJ_POLL_MS);
@@ -13016,7 +13051,7 @@ function _barraAcrescentar() {
   };
   return '<div style="display:flex;gap:6px;align-items:center;margin-bottom:10px;flex-wrap:wrap">' +
     '<span style="font-family:DM Mono,monospace;font-size:9px;letter-spacing:1px;color:var(--muted)">ACRESCENTAR</span>' +
-    bt('abrirRegistroTreino()', '+ TREINO') +
+    bt('abrirRegistroTreino()', '+ TREINO DE OUTRO DIA') +
     (_moduloBike() ? bt("abrirRegistroPedal()", '\ud83d\udeb2 + PEDAL') : '') +
     '</div>';
 }
@@ -13034,7 +13069,7 @@ function renderAgendaContinua(list) {
   if (!itens.length) {
     list.innerHTML = _barraAcrescentar() +
       '<div style="color:var(--muted);font-family:DM Mono,monospace;font-size:12px;padding:20px 0">' +
-      'Nenhum registro ainda. Use ACRESCENTAR acima para lançar um treino' + (_moduloBike() ? ' ou pedal' : '') + ' de qualquer dia.</div>';
+      'Nenhum registro ainda. Os treinos salvos aparecem aqui. Para lançar um treino feito sem o app, use ACRESCENTAR acima.</div>';
     return;
   }
 
