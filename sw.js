@@ -1,4 +1,4 @@
-const CACHE_NAME = 'treino-v643';
+const CACHE_NAME = 'treino-v644';
 // Cache próprio das ilustrações (ex/*.webp): fica fora da troca de versão, para não baixar
 // tudo de novo a cada atualização do app. Se um desenho mudar, trocar o sufixo -v1.
 // v2 (v0.9.2.68): desenhos trocados (agachamentos, rosca inversa) e o de tríceps nas paralelas,

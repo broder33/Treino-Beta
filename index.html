@@ -952,7 +952,9 @@ var _HOST_CLAUDE = !!(window.claude && typeof window.claude.use === 'function');
     border-radius: 99px;
     flex-shrink: 0;
   }
-  .tipo-treino { background: rgba(232,255,60,.1); color: var(--accent); }  .tipo-bike { background: rgba(91,143,255,.12); color: var(--bike-chuva); }  .dia-perdido-menu { display: none; flex-direction: column; gap: 4px; padding: 8px; background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 50; box-shadow: 0 4px 16px rgba(0,0,0,.4); }
+  .tipo-treino { background: rgba(232,255,60,.1); color: var(--accent); }  .tipo-bike { background: rgba(91,143,255,.12); color: var(--bike-chuva); }  .tipo-cardio { background: rgba(60,170,255,.12); color: var(--accent3); }
+  /* Em telas de até 370px o nome mais longo (CAMINHADA) não cabia ao lado da etiqueta e dos botões. */
+  @media (max-width: 370px) { .agenda-dia.cardio-dia .agenda-dia-head { gap: 8px; } .tipo-cardio { letter-spacing: 1px; padding: 3px 8px; } }  .dia-perdido-menu { display: none; flex-direction: column; gap: 4px; padding: 8px; background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 50; box-shadow: 0 4px 16px rgba(0,0,0,.4); }
   .dia-perdido-menu.open { display: flex; }  .agenda-action-btn {
     font-family: 'DM Mono', monospace;
     font-size: 10px;
@@ -1190,7 +1192,7 @@ var _HOST_CLAUDE = !!(window.claude && typeof window.claude.use === 'function');
   <div class="header-brand">
     <div class="logo">TREINO</div>
     <div class="header-meta">
-      <span class="header-version">v0.9.2.76</span>
+      <span class="header-version">v0.9.2.77</span>
       <span id="dbStamp" title="Última atualização dos dados">⟳ —</span>
     </div>
   </div>
@@ -1363,7 +1365,14 @@ var _HOST_CLAUDE = !!(window.claude && typeof window.claude.use === 'function');
 
     <div class="perfil-section">
       <div class="perfil-section-title">CARDIO</div>
-      <div class="perfil-field full"><label>Atividades aeróbicas</label>
+      <div class="perfil-field full"><label>Você faz cardio?</label>
+        <select id="pf-cardio-faz" onchange="cardioPerfilSalvar()"><option value="">—</option><option value="sim">Sim</option><option value="nao">Não</option></select>
+      </div>
+      <label style="display:flex;gap:10px;align-items:flex-start;cursor:pointer;font-family:DM Sans,sans-serif;font-size:14px;color:var(--text);margin:6px 0 12px">
+        <input type="checkbox" id="pf-cardio-registrar" onchange="cardioPerfilSalvar()" style="width:20px;height:20px;margin-top:1px;flex-shrink:0">
+        <span>Registrar cardio no app (botão + CARDIO)</span>
+      </label>
+      <div class="perfil-field full"><label>O que você faz</label>
         <textarea id="pf-aerobico" placeholder="Ex: caminhada, elíptico, natação..." oninput="savePerfil()" rows="2"></textarea>
       </div>
     </div>
@@ -2608,6 +2617,9 @@ function loadPerfil() {
     if (el) el.value = p[k] || '';
   });
   _pfDiasAntes = String(p.dias || '').trim();   // base da revisão da divisão (v0.9.2.76)
+  var cdo = p.cardio || {};
+  var pcf = document.getElementById('pf-cardio-faz'); if (pcf) pcf.value = cdo.faz || '';
+  var pcr = document.getElementById('pf-cardio-registrar'); if (pcr) pcr.checked = !!cdo.registrar;
   // Bike fields have hyphenated IDs
   var bikeMap = { bikeModelo: 'pf-bike-modelo', bikeGps: 'pf-bike-gps', bikeRides: 'pf-bike-rides', bikeDuracao: 'pf-bike-duracao', bikeObjetivo: 'pf-bike-objetivo', bikeObs: 'pf-bike-obs' };
   Object.keys(bikeMap).forEach(function(k) {
@@ -3087,6 +3099,7 @@ function buildPerfilTexto() {
     L('Prioridades musculares: ', p.prioridades) +
     ((p.dias || p.fds) ? '- ' + (p.dias ? 'Treina ' + p.dias + 'x/semana.' : '') + (p.dias && p.fds ? ' ' : '') + (p.fds ? 'Fins de semana: ' + p.fds : '') + '\n' : '') +
     L('Estilo: ', p.estilo) +
+    L('Cardio: ', _cardioPerfilTexto(p)) +
     L('Aeróbico/Bike: ', p.aerobico) +
     L('Lesões/restrições: ', p.lesoes) +
     L('Obs: ', p.obs) +
@@ -3875,6 +3888,140 @@ function _aplicarRegistroTreino() {
 }
 
 // Pedal autônomo (Etapa 3): sem dia de plano, com data própria.
+// ═══ CARDIO (v0.9.2.77) ═══
+// Registro simples, para qualquer pessoa: tipo, duração, distância opcional, intensidade e data, em
+// `state.cardioHistory` (sincroniza como o histórico: união por id, com remoções). O botão + CARDIO só
+// aparece para quem ligou "Registrar cardio no app" no Perfil: não entra no caminho de quem não usa.
+// O pedal com odômetro e manutenção é do módulo Bike; com ele ligado, Bike aqui abre aquele registro.
+var CARDIO_TIPOS = ['Caminhada', 'Corrida', 'Esteira', 'Bike', 'Elíptico', 'Natação', 'Escada', 'Remo', 'Aula', 'Outro'];
+var CARDIO_INTENS = ['Leve', 'Moderada', 'Forte'];
+var _cardioEd = null;
+function _cardioRegistrar() { return !!(state.perfil && state.perfil.cardio && state.perfil.cardio.registrar); }
+function _cardioIcone(t) {
+  return ({ 'Caminhada': '\ud83d\udeb6', 'Corrida': '\ud83c\udfc3', 'Esteira': '\ud83c\udfc3', 'Bike': '\ud83d\udeb2', 'Natação': '\ud83c\udfca',
+            'Remo': '\ud83d\udea3' })[t] || '\u2764\ufe0f';
+}
+function _cardioPerfilTexto(p) {
+  var c = (p && p.cardio) || {};
+  if (c.registrar) return c.faz === 'sim' ? 'faz cardio e registra no app' : 'registra o cardio no app';
+  if (c.faz === 'sim') return 'faz cardio por fora do app (não registra aqui)';
+  if (c.faz === 'nao') return 'não faz cardio';
+  return '';
+}
+function cardioPerfilSalvar() {
+  var cf = document.getElementById('pf-cardio-faz'), cr = document.getElementById('pf-cardio-registrar');
+  state.perfil = state.perfil || {};
+  state.perfil.cardio = Object.assign({}, state.perfil.cardio, { faz: cf ? cf.value : '', registrar: !!(cr && cr.checked) });
+  saveState();
+}
+function _cardioChips(lista, sel, fn) {
+  return lista.map(function(t) {
+    var on = t === sel;
+    return '<button type="button" onclick="' + fn + '(\'' + _escAtribJs(t) + '\')" style="margin:0 6px 6px 0;padding:6px 10px;' +
+      'border-radius:14px;font-family:DM Mono,monospace;font-size:11px;background:transparent;cursor:pointer;border:1px solid ' +
+      (on ? 'var(--accent);color:var(--accent)' : 'var(--border);color:var(--muted)') + '">' + escHtml(t) + '</button>';
+  }).join('');
+}
+function _cardioEscolherTipo(t) {
+  if (!_cardioEd) return;
+  if (t === 'Bike' && _moduloBike()) { _cardioEd = null; closeModal(); abrirRegistroPedal(); return; }
+  _cardioEd.tipo = t;
+  document.getElementById('car-tipos').innerHTML = _cardioChips(CARDIO_TIPOS, t, '_cardioEscolherTipo');
+}
+function _cardioEscolherInt(v) {
+  if (!_cardioEd) return;
+  _cardioEd.intensidade = _cardioEd.intensidade === v ? '' : v;   // é opcional: tocar de novo desmarca
+  document.getElementById('car-ints').innerHTML = _cardioChips(CARDIO_INTENS, _cardioEd.intensidade, '_cardioEscolherInt');
+}
+function abrirRegistroCardio(id) {
+  var c = id ? (state.cardioHistory || []).find(function(x) { return x.id === id; }) : null;
+  if (id && !c) { toast('Registro não encontrado'); return; }
+  var p2 = function(n) { return (n < 10 ? '0' : '') + n; };
+  var d = c ? new Date(c.date) : new Date();
+  var intAtual = c && c.intensidade ? c.intensidade.charAt(0).toUpperCase() + c.intensidade.slice(1) : '';
+  // Sem campo de hora: um registro novo fica com a hora em que foi lançado; na edição, a hora original é mantida.
+  _cardioEd = { id: c ? c.id : null, tipo: c ? c.tipo : '', intensidade: intAtual, hora: c ? [d.getHours(), d.getMinutes()] : null };
+  var est = 'box-sizing:border-box;padding:8px;border-radius:8px;border:1px solid var(--border);background:var(--surface2);' +
+    'color:var(--text);font-family:DM Mono,monospace;font-size:13px';
+  var rot = function(t) { return '<label style="font-family:DM Mono,monospace;font-size:9px;letter-spacing:.5px;color:var(--muted)">' + t + '</label>'; };
+  var campo = function(r, idc, ph, modo, val, extra) {
+    return '<div style="margin-bottom:10px">' + rot(r) + '<input id="' + idc + '" inputmode="' + modo + '" placeholder="' + ph + '" value="' +
+      escHtml(val || '') + '"' + (extra || '') + ' style="display:block;width:100%;margin-top:3px;' + est + '"></div>';
+  };
+  document.getElementById('modal-title').textContent = c ? 'EDITAR CARDIO' : 'REGISTRAR CARDIO';
+  document.getElementById('modal-body').innerHTML =
+    rot('TIPO') + '<div id="car-tipos" style="margin:4px 0 10px">' + _cardioChips(CARDIO_TIPOS, _cardioEd.tipo, '_cardioEscolherTipo') + '</div>' +
+    campo('DURAÇÃO (h:mm)', 'car-duracao', '0:30', 'numeric', c ? c.duracao : '', ' oninput="_mascaraDuracao(this)"') +
+    campo('DISTÂNCIA (km, opcional)', 'car-distancia', 'km', 'decimal', c && c.distancia ? String(c.distancia).replace('.', ',') : '') +
+    rot('INTENSIDADE (opcional)') + '<div id="car-ints" style="margin:4px 0 10px">' + _cardioChips(CARDIO_INTENS, _cardioEd.intensidade, '_cardioEscolherInt') + '</div>' +
+    rot('DATA (dd/mm/aaaa)') +
+    '<div style="display:flex;gap:6px;margin-top:3px">' +
+      '<input id="car-data" type="text" inputmode="numeric" value="' + p2(d.getDate()) + '/' + p2(d.getMonth() + 1) + '/' + d.getFullYear() + '" style="flex:1;min-width:0;' + est + '">' +
+      '<button type="button" onclick="toggleDatepickerInline(\'cardata\',\'car-dp-wrap\')" title="Abrir calendário" ' +
+      'style="flex-shrink:0;padding:0 12px;border-radius:8px;border:1px solid var(--border);background:var(--surface2);color:var(--text);cursor:pointer;font-size:16px">&#128197;</button>' +
+    '</div>' +
+    '<div id="car-dp-wrap" style="display:none;margin-top:6px">' + datepickerInlineHTML('cardata', 'car-data') + '</div>';
+  modalCallback = _aplicarRegistroCardio;
+  var cb = document.getElementById('modal-confirm');
+  if (cb) { cb.style.display = ''; cb.textContent = c ? 'SALVAR' : 'REGISTRAR'; cb.onclick = modalCallback; }
+  document.getElementById('modal').classList.add('open');
+}
+function _aplicarRegistroCardio() {
+  if (!_cardioEd) return;
+  if (!_cardioEd.tipo) { toast('Escolha o tipo de cardio'); return; }
+  var dm = (document.getElementById('car-data').value || '').trim().match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if (!dm) { toast('Data inválida — use dd/mm/aaaa'); return; }
+  var dur = _normalizaDuracao((document.getElementById('car-duracao').value || '').trim());   // "35" = 0:35, como no pedal
+  var dist = (document.getElementById('car-distancia').value || '').trim().replace(',', '.');
+  if (!dur && !dist) { toast('Informe a duração ou a distância'); return; }
+  if (dist && isNaN(parseFloat(dist))) { toast('Distância inválida'); return; }
+  var agora = new Date(), hm = _cardioEd.hora || [agora.getHours(), agora.getMinutes()];
+  var reg = { id: _cardioEd.id || ('car' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)),
+    date: new Date(parseInt(dm[3], 10), parseInt(dm[2], 10) - 1, parseInt(dm[1], 10), hm[0], hm[1]).toISOString(),
+    tipo: _cardioEd.tipo, _modificadoEm: agora.toISOString() };
+  if (dur) reg.duracao = dur;
+  if (dist) reg.distancia = String(parseFloat(dist));
+  if (_cardioEd.intensidade) reg.intensidade = _cardioEd.intensidade.toLowerCase();
+  var editando = !!_cardioEd.id;
+  pushUndo(editando ? 'Editar cardio' : 'Registrar cardio');
+  state.cardioHistory = (state.cardioHistory || []).filter(function(x) { return x.id !== reg.id; });
+  state.cardioHistory.push(reg);
+  state.cardioHistory.sort(function(a, b) { return new Date(b.date) - new Date(a.date); });
+  _cardioEd = null;
+  saveState();
+  closeModal();
+  renderAgendaLinear();
+  toast(editando ? 'Cardio atualizado ✓' : 'Cardio registrado ✓');
+}
+function removerCardioConfirm(id) {
+  var c = (state.cardioHistory || []).find(function(x) { return x.id === id; });
+  if (!c) return;
+  openModal('REMOVER CARDIO', [
+    { label: 'Remover ' + escHtml((c.tipo || 'cardio').toLowerCase()) + ' de ' + new Date(c.date).toLocaleDateString('pt-BR') +
+      '? Se for engano, dá para reverter logo em seguida com DESFAZER.', key: '_', type: 'hidden', placeholder: '' }
+  ], function() {
+    pushUndo('Remover cardio');
+    _registrarRemocao('cardioHistory', id);
+    state.cardioHistory = (state.cardioHistory || []).filter(function(x) { return x.id !== id; });
+    saveState();
+    setTimeout(function() { renderAgendaLinear(); }, 0);
+    toast('Cardio removido');
+  });
+}
+// Para a IA: o cardio dos últimos dias entra na conta da fadiga (sem registro, não manda nada).
+function _textoCardio(dias) {
+  var corte = Date.now() - dias * 86400000;
+  var lista = (state.cardioHistory || []).filter(function(c) { var t = new Date(c.date).getTime(); return !isNaN(t) && t >= corte; })
+    .sort(function(a, b) { return new Date(b.date) - new Date(a.date); }).slice(0, 15);
+  if (!lista.length) return '';
+  return 'CARDIO REGISTRADO (últimos ' + dias + ' dias, mais recente primeiro; conta na fadiga, principalmente das pernas):\n' +
+    lista.map(function(c) {
+      var d = new Date(c.date);
+      return '  - ' + d.toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' }) + ': ' + (c.tipo || 'cardio') +
+        (c.duracao ? ' ' + c.duracao : '') + (c.distancia ? ', ' + c.distancia + ' km' : '') + (c.intensidade ? ', ' + c.intensidade : '');
+    }).join('\n');
+}
+
 function abrirRegistroPedal() {
   var hoje = new Date();
   var p2 = function(n) { return (n < 10 ? '0' : '') + n; };
@@ -5797,6 +5944,11 @@ function _chatFerramentas() {
       description: 'Pedais registrados: volume recente, BPM e proximidade com treinos de pernas.',
       input_schema: { type: 'object', properties: {} } });
   }
+  if ((state.cardioHistory || []).length) {
+    f.splice(3, 0, { name: 'consultar_cardio',
+      description: 'Cardio registrado (corrida, caminhada, bike, natação...) nos últimos 30 dias: tipo, duração, distância e intensidade.',
+      input_schema: { type: 'object', properties: {} } });
+  }
   return f;
 }
 
@@ -5821,6 +5973,7 @@ function _chatExecutarFerramenta(nome, input) {
   }
   if (nome === 'consultar_core') return { texto: _textoCore(120, 8) || 'Sem registros de core.', status: 'consultando core\u2026' };
   if (nome === 'consultar_ciclismo') return { texto: _textoBike(120, 10) || 'Nenhum pedal registrado.', status: 'consultando ciclismo\u2026' };
+  if (nome === 'consultar_cardio') return { texto: _textoCardio(30) || 'Nenhum cardio registrado nos últimos 30 dias.', status: 'consultando cardio\u2026' };
   if (nome === 'consultar_biblioteca') {
     s = _chatSerie(input.serie);
     if (!s) return { texto: 'Série "' + (input.serie || '') + '" não existe. Séries: ' + _seriesCadastradasTexto(), erro: true, status: 'consultando Biblioteca\u2026' };
@@ -6696,6 +6849,7 @@ function _contextoTreino() {
   põe(function() { return _textoProgressaoCargas(120, 8); });
   põe(function() { return _textoCore(120, 8); });
   põe(function() { return _textoBike(120, 10); });
+  põe(function() { return _textoCardio(30); });
   return partes.join('\n\n');
 }
 
@@ -13401,6 +13555,7 @@ function _barraAcrescentar() {
   return '<div style="display:flex;gap:6px;align-items:center;margin-bottom:10px;flex-wrap:wrap">' +
     '<span style="font-family:DM Mono,monospace;font-size:9px;letter-spacing:1px;color:var(--muted)">ACRESCENTAR</span>' +
     bt('abrirRegistroTreino()', '+ TREINO DE OUTRO DIA') +
+    (_cardioRegistrar() ? bt('abrirRegistroCardio()', '+ CARDIO') : '') +
     (_moduloBike() ? bt("abrirRegistroPedal()", '\ud83d\udeb2 + PEDAL') : '') +
     '</div>';
 }
@@ -13412,6 +13567,9 @@ function renderAgendaContinua(list) {
   });
   (state.bikeHistory || []).forEach(function(r) {
     itens.push({ t: new Date(r.date || 0).getTime(), tipo: 'bike', d: r });
+  });
+  (state.cardioHistory || []).forEach(function(r) {
+    itens.push({ t: new Date(r.date || 0).getTime(), tipo: 'cardio', d: r });
   });
   itens.sort(function(a, b) { return b.t - a.t; });
 
@@ -13505,6 +13663,19 @@ function renderAgendaContinua(list) {
           '<span class="agenda-dia-tipo tipo-treino">' + (h.done || 0) + '/' + (h.total || 0) + '</span>' +
           acoes(h.id, 'gym') +
         '</div>' + detalhe + '</div>';
+    } else if (it.tipo === 'cardio') {
+      var cr = it.d;
+      var metaC = [cr.duracao || '', cr.distancia ? String(cr.distancia).replace('.', ',') + '\u00a0km' : '', cr.intensidade || ''].filter(Boolean).join(' \u00b7 ');
+      return '<div class="agenda-dia cardio-dia">' +
+        '<div class="agenda-dia-head" style="cursor:default">' + label +
+          '<span class="agenda-dia-serie">' + _cardioIcone(cr.tipo) + ' ' + escHtml(cr.tipo || 'Cardio') +
+            (metaC ? '<br><span style="font-family:DM Mono,monospace;font-size:10px;letter-spacing:0;color:var(--muted)">' + escHtml(metaC) + '</span>' : '') + '</span>' +
+          '<span class="agenda-dia-tipo tipo-cardio">CARDIO</span>' +
+          '<span style="display:flex;gap:4px;flex-shrink:0" onclick="event.stopPropagation()">' +
+            '<button class="ex-action-btn" onclick="abrirRegistroCardio(\'' + _escAtribJs(cr.id) + '\')" title="Editar">&#9998;</button>' +
+            '<button class="ex-action-btn" onclick="removerCardioConfirm(\'' + _escAtribJs(cr.id) + '\')" title="Remover">\u2715</button>' +
+          '</span>' +
+        '</div></div>';
     } else {
       var b = it.d;
       var meta = [b.distancia ? b.distancia + 'km' : '', b.tempoMov ? b.tempoMov : '',
@@ -13568,6 +13739,7 @@ function renderAgendaContinua(list) {
 
     var treinos = g.itens.filter(function(x) { return x.tipo === 'gym'; }).length;
     var pedais = g.itens.filter(function(x) { return x.tipo === 'bike'; }).length;
+    var cardios = g.itens.filter(function(x) { return x.tipo === 'cardio'; }).length;
     var km = 0;
     g.itens.forEach(function(x) {
       if (x.tipo !== 'bike') return;
@@ -13577,6 +13749,7 @@ function renderAgendaContinua(list) {
     var resumo = [];
     if (treinos) resumo.push(treinos + (treinos > 1 ? ' treinos' : ' treino'));
     if (pedais) resumo.push(pedais + (pedais > 1 ? ' pedais' : ' pedal'));
+    if (cardios) resumo.push(cardios + (cardios > 1 ? ' cardios' : ' cardio'));
     if (km) resumo.push(Math.round(km) + ' km');
 
     var fim = g.inicio ? new Date(g.inicio) : null;
@@ -15871,7 +16044,7 @@ function _mesclarEstados(preferido, outro, base) {
   var m = A, pend = [], detalhes = [];
 
   var rem = {};
-  ['history', 'bikeHistory', 'bioimpedancia'].forEach(function(t) {
+  ['history', 'bikeHistory', 'bioimpedancia', 'cardioHistory'].forEach(function(t) {
     var l = [].concat((A._removidos || {})[t] || [], (B._removidos || {})[t] || []);
     rem[t] = l.filter(function(v, i) { return l.indexOf(v) === i; });
   });
@@ -15890,7 +16063,8 @@ function _mesclarEstados(preferido, outro, base) {
   m.bikeHistory = _unirRegistros(A.bikeHistory, B.bikeHistory, rem.bikeHistory, bMaisNovo);
   // Bioimpedância (v0.9.2.58): mesma regra dos registros — união por id, exclusões respeitadas.
   if (A.bioimpedancia || B.bioimpedancia) m.bioimpedancia = _unirRegistros(A.bioimpedancia, B.bioimpedancia, rem.bioimpedancia, bMaisNovo);
-  if (rem.history.length || rem.bikeHistory.length || rem.bioimpedancia.length) m._removidos = rem;
+  if (A.cardioHistory || B.cardioHistory) m.cardioHistory = _unirRegistros(A.cardioHistory, B.cardioHistory, rem.cardioHistory, bMaisNovo);
+  if (rem.history.length || rem.bikeHistory.length || rem.bioimpedancia.length || rem.cardioHistory.length) m._removidos = rem;
 
   // Biblioteca: exercicios dos treinos que so um dos lados tinha.
   var nomes = {};
@@ -15927,7 +16101,7 @@ function _mesclarEstados(preferido, outro, base) {
   Object.keys(A).concat(Object.keys(B)).forEach(function(k) {
     if (vistos[k]) return;
     vistos[k] = true;
-    if (['history', 'bikeHistory', 'bioimpedancia', 'series', 'bikeOdo', '_removidos', '_updatedAt', '_syncBase'].indexOf(k) >= 0) return;
+    if (['history', 'bikeHistory', 'bioimpedancia', 'cardioHistory', 'series', 'bikeOdo', '_removidos', '_updatedAt', '_syncBase'].indexOf(k) >= 0) return;
     var va = A[k], vb = B[k];
     if (_assinatura(va) === _assinatura(vb)) return;
     if (k.indexOf('_migracao') === 0) { m[k] = va || vb; return; }
