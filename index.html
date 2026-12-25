@@ -1192,7 +1192,7 @@ var _HOST_CLAUDE = !!(window.claude && typeof window.claude.use === 'function');
   <div class="header-brand">
     <div class="logo">TREINO</div>
     <div class="header-meta">
-      <span class="header-version">v0.9.2.77</span>
+      <span class="header-version">v0.9.2.78</span>
       <span id="dbStamp" title="Última atualização dos dados">⟳ —</span>
     </div>
   </div>
@@ -5091,7 +5091,7 @@ async function _obTestarChave() {
 
 var _obResp = null, _obPasso = 'intro', _obPilha = [], _obQuizI = 0, _obQuizRes = null;
 var _obResultado = null, _obErro = '', _obAbort = null, _obTrocarChave = false;
-var OB_PASSOS = ['chave', 'objetivo', 'sobre', 'nivel', 'atual', 'dias', 'local', 'lesoes'];
+var OB_PASSOS = ['chave', 'objetivo', 'sobre', 'nivel', 'atual', 'dias', 'cardio', 'local', 'lesoes'];
 var OB_ATUAL_MAX = 1500;
 // Passos que valem para estas respostas: sem chave dentro do Claude; "treino atual" só para quem já treina.
 function _obPassosAtivos() {
@@ -5109,7 +5109,8 @@ function _obEscolherNivel(nivel) {
 function _perfilVal(k) { return String((state.perfil || {})[k] || ''); }
 function onboardingAbrir() {
   if ((state.series || []).length) { toast('Sua Biblioteca já tem treinos'); return; }
-  _obResp = { objetivos: '', sexo: _perfilVal('sexo'), idade: _perfilVal('idade'), peso: _perfilVal('peso'), altura: _perfilVal('altura'), nivel: null, atual: '', temAtual: null, dias: null, local: _academia().tipo || 'completa', academia: _academia().nome || '', lesoes: '' };
+  _obResp = { objetivos: '', sexo: _perfilVal('sexo'), idade: _perfilVal('idade'), peso: _perfilVal('peso'), altura: _perfilVal('altura'), nivel: null, atual: '', temAtual: null, dias: null, local: _academia().tipo || 'completa', academia: _academia().nome || '', lesoes: '',
+    cardio: { resp: null, faz: null, registrar: null, sugerir: null, oQue: '' } };
   _obPasso = 'intro'; _obPilha = []; _obResultado = null; _obErro = ''; _obTrocarChave = false;
   var cb = document.getElementById('modal-confirm');
   if (cb) cb.style.display = 'none';
@@ -5130,6 +5131,21 @@ function _obVoltar() {
   _obRender();
 }
 function _obEscolher(campo, valor, prox) { _obResp[campo] = valor; _obIr(prox); }
+// Cardio (v0.9.2.78): passo opcional, com "pular". As respostas só vão para o Perfil em CRIAR MEU TREINO.
+// Quem faz escolhe se registra aqui; quem não faz (ou não sabe se precisa) escolhe se quer incluir.
+function _obCardio(resp) {
+  var c = _obResp.cardio;
+  c.resp = resp;
+  c.faz = resp === 'sim' ? 'sim' : 'nao';
+  if (resp === 'sim') { c.sugerir = null; _obIr('cardioReg'); }
+  else { c.registrar = null; _obIr(resp === 'nao' ? 'cardioQuer' : 'cardioExpl'); }
+}
+function _obCardioSugerir(v) { _obResp.cardio.sugerir = v; _obIr('local'); }
+function _obCardioPular() {
+  var c = _obResp.cardio;
+  c.resp = null; c.faz = null; c.registrar = null; c.sugerir = null;
+  _obIr('local');
+}
 function _obOpcao(onclick, titulo, sub, marcado) {
   return '<button class="ob-op' + (marcado ? ' sel' : '') + '" onclick="' + onclick + '">' +
     '<span class="ob-op-t">' + escHtml(titulo) + '</span>' + (sub ? '<span class="ob-op-s">' + escHtml(sub) + '</span>' : '') + '</button>';
@@ -5149,7 +5165,7 @@ function _obRender() {
   var r = _obResp, h = '', titulo = 'MONTAR MEU TREINO';
   // Dentro do Claude não há passo da chave: a IA usa a conta Claude de quem está vendo.
   var passos = _obPassosAtivos();
-  var n = passos.indexOf(_obPasso);
+  var n = passos.indexOf(/^cardio/.test(_obPasso) ? 'cardio' : _obPasso);   // as telas do cardio são um passo só
   var passo = n >= 0 ? '<div class="ob-passo">' + (n + 1) + ' de ' + passos.length + '</div>' : '';
   var voltar = '<button class="ob-voltar" onclick="_obVoltar()">‹ voltar</button>';
   var k = getApiKey();
@@ -5234,8 +5250,37 @@ function _obRender() {
   } else if (_obPasso === 'dias') {
     h = passo + '<div class="ob-perg">Quantos dias por semana você pretende treinar?</div>' +
       '<div class="ob-dias">' + [1, 2, 3, 4, 5, 6, 7].map(function(d) {
-        return '<button class="ob-op ob-dia' + (r.dias === d ? ' sel' : '') + '" onclick="_obEscolher(\'dias\',' + d + ',\'local\')">' + d + '</button>';
+        return '<button class="ob-op ob-dia' + (r.dias === d ? ' sel' : '') + '" onclick="_obEscolher(\'dias\',' + d + ',\'cardio\')">' + d + '</button>';
       }).join('') + '</div>' + voltar;
+  } else if (_obPasso === 'cardio') {
+    var cq = r.cardio;
+    h = passo + '<div class="ob-perg">Você faz algum cardio?</div>' +
+      '<p class="ob-txt">Corrida, caminhada, bike, natação, aulas... Vale o que você já faz hoje.</p>' +
+      _obOpcao("_obCardio('sim')", 'Sim', '', cq.resp === 'sim') +
+      _obOpcao("_obCardio('nao')", 'Não', '', cq.resp === 'nao') +
+      _obOpcao("_obCardio('naosei')", 'Não sei se preciso', 'Explicamos em poucas linhas', cq.resp === 'naosei') +
+      '<button class="ob-voltar" style="align-self:center" onclick="_obCardioPular()">pular</button>' + voltar;
+  } else if (_obPasso === 'cardioReg') {
+    var cg = r.cardio;
+    h = passo + '<div class="ob-perg">Quer registrar o seu cardio no app?</div>' +
+      _obOpcao('_obResp.cardio.registrar=true;_obRender()', 'Sim, registrar aqui', 'Aparece o botão + CARDIO, e a IA considera o cardio ao montar o treino', cg.registrar === true) +
+      _obOpcao('_obResp.cardio.registrar=false;_obRender()', 'Não, faço à parte', 'A IA só fica sabendo, para não exagerar no treino', cg.registrar === false) +
+      '<label class="ob-lab" for="ob-cardio-oque">O que você faz? (opcional)</label>' +
+      '<textarea class="modal-input" id="ob-cardio-oque" rows="2" maxlength="' + OB_OBJ_MAX + '" placeholder="Ex.: corrida 2x por semana, 30 min" ' +
+        'oninput="_obResp.cardio.oQue=this.value">' + escHtml(cg.oQue || '') + '</textarea>' +
+      '<button class="ob-principal"' + (cg.registrar === null ? ' disabled' : '') + ' onclick="_obIr(\'local\')">CONTINUAR</button>' + voltar;
+  } else if (_obPasso === 'cardioQuer') {
+    h = passo + '<div class="ob-perg">Quer incluir cardio no seu treino?</div>' +
+      _obOpcao('_obCardioSugerir(true)', 'Quero incluir cardio', 'A IA sugere o cardio junto com o treino do dia', r.cardio.sugerir === true) +
+      _obOpcao('_obCardioSugerir(false)', 'Agora não', 'Dá para ligar depois, no Perfil', r.cardio.sugerir === false) +
+      '<button class="ob-link" onclick="_obIr(\'cardioExpl\')">Não sei se preciso</button>' + voltar;
+  } else if (_obPasso === 'cardioExpl') {
+    h = passo + '<div class="ob-perg">Por que fazer cardio?</div>' +
+      '<p class="ob-txt">Cardio é o exercício que acelera o coração por vários minutos seguidos: caminhada rápida, bike, corrida, elíptico. ' +
+      'Ele fortalece coração e pulmões, melhora o fôlego e a recuperação entre as séries e ajuda a gastar calorias, o que conta para quem quer perder gordura.</p>' +
+      '<p class="ob-txt">A OMS recomenda para adultos de 150 a 300 minutos por semana em ritmo moderado (dá para conversar, mas não para cantar), somados como der, além da musculação.</p>' +
+      _obOpcao('_obCardioSugerir(true)', 'Quero incluir cardio', 'A IA sugere o cardio junto com o treino do dia', r.cardio.sugerir === true) +
+      _obOpcao('_obCardioSugerir(false)', 'Agora não', 'Dá para ligar depois, no Perfil', r.cardio.sugerir === false) + voltar;
   } else if (_obPasso === 'local') {
     h = passo + '<div class="ob-perg">Onde você treina?</div>' +
       _obOpcao("_obResp.local='completa';_obRender()", 'Academia', 'Máquinas, polias, halteres e barras', r.local === 'completa') +
@@ -5296,6 +5341,10 @@ function _obConfirmar() {
   ['sexo', 'idade', 'peso', 'altura'].forEach(function(k) { if (!p[k] && String(r[k] || '').trim()) p[k] = String(r[k]).trim(); });
   p.experiencia = _obNivelTexto(r.nivel);
   p.academia = Object.assign({}, p.academia, { tipo: r.local, nome: r.academia || (p.academia && p.academia.nome) || '', sem: (p.academia && p.academia.sem) || [] });
+  var rc = r.cardio || {};   // sem resposta (pulou), o Perfil fica como estava
+  if (rc.faz) p.cardio = Object.assign({}, p.cardio, { faz: rc.faz, registrar: rc.faz === 'sim' && rc.registrar === true,
+    sugerir: rc.faz === 'nao' && rc.sugerir === true });
+  if (rc.faz === 'sim' && !p.aerobico && String(rc.oQue || '').trim()) p.aerobico = String(rc.oQue).trim();
   p.onboarding = { nivel: r.nivel, dias: r.dias, local: r.local, divisao: m.divisao, explicacao: m.explicacao,
     treinoAnterior: (r.atual || '').trim(), naoEncontrados: m.naoEncontrados || [], em: new Date().toISOString() };
   delete p.configTreino;   // a fila padrão (todas as séries, Core como complementar) passa a valer
