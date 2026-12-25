@@ -1190,7 +1190,7 @@ var _HOST_CLAUDE = !!(window.claude && typeof window.claude.use === 'function');
   <div class="header-brand">
     <div class="logo">TREINO</div>
     <div class="header-meta">
-      <span class="header-version">v0.9.2.74</span>
+      <span class="header-version">v0.9.2.75</span>
       <span id="dbStamp" title="Última atualização dos dados">⟳ —</span>
     </div>
   </div>
@@ -4402,6 +4402,24 @@ function altUsar(cid) {
   toast('Trocado por ' + nome);
 }
 
+// Exercícios marcados "não tem na academia" (v0.9.2.75). A lista só filtrava as alternativas e o onboarding:
+// a montagem do treino e o chat não a recebiam, e a IA podia usar ou recomendar o que a academia não tem.
+function _semNaAcademiaEx(e) {
+  var sem = _academia().sem;
+  if (!sem.length || !e) return false;
+  var cid = e.cid || _catIdDoNome(e.name || e.nome);
+  return !!cid && sem.indexOf(cid) >= 0;
+}
+// Os nomes como o usuário os vê: o da Biblioteca, se o exercício estiver nela; senão, o do catálogo.
+function _semNaAcademiaNomes() {
+  var sem = _academia().sem;
+  if (!sem.length) return [];
+  var porCid = {};
+  (state.series || []).forEach(function(sr) {
+    (sr.exercises || []).forEach(function(e) { var c = e.cid || _catIdDoNome(e.name); if (c && !porCid[c]) porCid[c] = e.name; });
+  });
+  return sem.map(function(cid) { var c = _catIndice().porId[cid]; return porCid[cid] || (c ? _catNomeUsuario(c) : null); }).filter(Boolean);
+}
 function altSemNaAcademia(cid) {
   var a = _academia();
   if (a.sem.indexOf(cid) < 0) a.sem.push(cid);
@@ -5261,6 +5279,7 @@ function _projExercicioPermitido(nome) {
     });
   });
   if (!achado) return { ok: false, motivo: '"' + nome + '" não existe na Biblioteca' };
+  if (_semNaAcademiaEx(achado)) return { ok: false, motivo: '"' + achado.name + '" está marcado como "não tem na academia"' };
 
   return { ok: true, ex: achado, serie: serieDele };
 }
@@ -5517,6 +5536,7 @@ function _estadoProximoTreinoTexto(dec) {
 
 function _sistemaChatTreino() {
   var dec = _serieDecidida();
+  var nomesSemAcad = _semNaAcademiaNomes();
   var hoje = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' });
   var partes = [
     'Você é o treinador de musculação do usuário, conversando dentro do app de treino dele, no card PRÓXIMO TREINO.',
@@ -5533,6 +5553,7 @@ function _sistemaChatTreino() {
     '- Texto simples, sem markdown: nada de #, ** ou tabelas. Listas com "- " quando ajudarem.\n' +
     '- "[IA sugeriu X]" na progressão: a pessoa recebeu X e fez outra carga. Se fez menos, não conseguiu: não proponha ' +
     'o mesmo aumento de novo logo em seguida.\n' +
+    (nomesSemAcad.length ? '- A academia NÃO tem: ' + nomesSemAcad.join('; ') + '. Nunca sugira esses exercícios, nem como alternativa.\n' : '') +
     '- DADOS: histórico, progressão de carga, core, ciclismo e exercícios da Biblioteca NÃO estão neste texto. ' +
     'Quando a pergunta depender deles, consulte com as ferramentas ANTES de responder, e só o necessário ' +
     '(por exemplo, só a série em questão). Nunca invente números nem diga que não tem um dado sem consultar.\n' +
@@ -5617,7 +5638,8 @@ function _chatExecutarFerramenta(nome, input) {
       var ex = _cargaExecutada(e.name);
       return '- ' + e.name + ' | ' + ((ex && ex.sets) || e.sets || '?') + ' | ' + ((ex && ex.weight) || e.weight || '?') +
              (ex ? ' (executado em ' + new Date(ex.data).toLocaleDateString('pt-BR') + ')' : ' (nunca registrado)') +
-             (e.rest ? ' | descanso ' + e.rest : '') + (e.isCore ? ' | [core]' : '');
+             (e.rest ? ' | descanso ' + e.rest : '') + (e.isCore ? ' | [core]' : '') +
+             (_semNaAcademiaEx(e) ? ' | [NÃO TEM NA ACADEMIA: não usar]' : '');
     });
     return { texto: 'BIBLIOTECA ' + s.label + ' \u2014 ' + (s.name || '') + ' (+ Core):\n' + (linhas.join('\n') || '(sem exercícios)'),
              status: 'consultando Biblioteca ' + s.label + '\u2026' };
@@ -6558,8 +6580,12 @@ async function projetarTreino() {
   if (!dec) { toast('Defina o próximo treino primeiro'); return; }
   var serie = (state.series || []).find(function(x) { return x.label === dec.label; });
   if (!serie) { toast('Treino não encontrado'); return; }
-  var exs = _catalogoDaSessao(serie);
-  if (!exs.length) { toast('Treino sem exercícios na Biblioteca'); return; }
+  var todos = _catalogoDaSessao(serie);
+  if (!todos.length) { toast('Treino sem exercícios na Biblioteca'); return; }
+  // Os marcados "não tem na academia" não vão para a IA (v0.9.2.75); a resposta avisa quais ficaram de fora.
+  var exs = todos.filter(function(e) { return !_semNaAcademiaEx(e); });
+  if (!exs.length) { toast('Todos os exercícios deste treino estão marcados como "não tem na academia"'); return; }
+  var nomesSemAcad = todos.filter(_semNaAcademiaEx).map(function(e) { return e.name; });
 
   var lista = exs.map(function(e) {
     // `atual` vem do HISTÓRICO, não da Biblioteca — fonte única. Com a data junto, a IA não
@@ -6580,6 +6606,7 @@ async function projetarTreino() {
 
   var msg = 'Projete o treino de ' + dec.label + ' — ' + (serie.name || '') + '.\n\n' +
     'Exercícios desta série na Biblioteca, com as cargas atuais:\n' + lista + '\n\n' +
+    (nomesSemAcad.length ? 'Não disponíveis na academia (não use, nem como substituto): ' + nomesSemAcad.join('; ') + '.\n\n' : '') +
     (dec.origem === 'usuario'
       ? 'IMPORTANTE: esta série foi escolhida PELO USUÁRIO. Projete-a como pedido, sem discutir a escolha. ' +
         'Se houver fadiga acumulada relevante, ela deve aparecer na CARGA e nas observações de execução, não como recomendação de trocar de treino.\n\n'
@@ -6667,10 +6694,14 @@ function _aplicarRespostaProjecao(data, label) {
   // e inteira — jogar as oito fora porque uma não bateu deixaria você sem treino nenhum. O chat
   // aborta porque lá o alvo é um treino que JÁ existe, e aplicar pela metade o mutila.
   // O que muda é o silêncio: o descartado passa a ser nomeado na tela, com o lugar dele.
-  var porNome = {};
-  exs.forEach(function(e) { porNome[String(e.name || '').trim().toLowerCase()] = true; });   // exs já inclui core
+  var porNome = {}, semAcad = {};
+  exs.forEach(function(e) {   // exs já inclui core
+    var k = String(e.name || '').trim().toLowerCase();
+    if (_semNaAcademiaEx(e)) semAcad[k] = String(e.name).trim(); else porNome[k] = true;
+  });
   var recusados = tp.exercicios.filter(function(x) {
-    return x && x.nome && !porNome[String(x.nome).trim().toLowerCase()];
+    var k = x && x.nome ? String(x.nome).trim().toLowerCase() : '';
+    return k && !porNome[k] && !semAcad[k];
   }).map(function(x) { return String(x.nome).trim(); });
   // Carga a testar é garantida aqui também, não só pedida no texto: se a IA devolver um número para
   // um exercício sem referência nenhuma, ele é trocado por "a testar".
@@ -6699,6 +6730,10 @@ function _aplicarRespostaProjecao(data, label) {
     _projChatAviso('Montei ' + itens.length + ' exercício' + (itens.length === 1 ? '' : 's') +
       '. Deixei de fora, por não estar' + (recusados.length === 1 ? '' : 'em') +
       ' no catálogo de ' + dec.label + ' + Core: ' + _ondeEstaNaBiblioteca(recusados).join('; ') + '.');
+  }
+  var foraAcad = Object.keys(semAcad).map(function(k) { return semAcad[k]; });
+  if (foraAcad.length) {
+    _projChatAviso((recusados.length ? _projChatMsg + ' ' : '') + 'Fora do treino por não ter na academia: ' + foraAcad.join('; ') + '.');
   }
   // Rede de seguranca visivel: se voltar o catalogo inteiro, o usuario fica sabendo na hora em
   // vez de descobrir abrindo um treino de 16 exercicios.
