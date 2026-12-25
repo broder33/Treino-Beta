@@ -1190,7 +1190,7 @@ var _HOST_CLAUDE = !!(window.claude && typeof window.claude.use === 'function');
   <div class="header-brand">
     <div class="logo">TREINO</div>
     <div class="header-meta">
-      <span class="header-version">v0.9.2.72</span>
+      <span class="header-version">v0.9.2.73</span>
       <span id="dbStamp" title="Última atualização dos dados">⟳ —</span>
     </div>
   </div>
@@ -1971,7 +1971,7 @@ function editSessaoExerciciosPrompt(id) {
     exercises: (h.exercises || []).map(function(e) {
       return { name: e.name || '', sets: e.sets || '', weight: e.weight || '',
                rest: e.rest || '', status: e.status || 'done', isCore: !!e.isCore,
-               musculo: e.musculo || '' };
+               musculo: e.musculo || '', _orig: { name: e.name || '', cid: e.cid, sugerido: e.sugerido } };
     })
   };
   document.getElementById('modal-title').textContent = 'EDITAR EXERCÍCIOS';
@@ -2092,9 +2092,15 @@ function editSessaoExerciciosAplicar() {
   var h = (state.history || []).find(function(x) { return x.id === _edSessao.id; });
   if (!h) { toast('Registro não encontrado'); return; }
   var exercises = _edSessao.exercises.map(function(e) {
-    return { name: String(e.name || '').trim(), sets: e.sets || '', weight: e.weight || '',
+    var x = { name: String(e.name || '').trim(), sets: e.sets || '', weight: e.weight || '',
              rest: e.rest || '', status: e.status === 'done' ? 'done' : 'skipped',
              isCore: !!e.isCore, musculo: e.musculo || '' };
+    // Mesmo exercício (nome igual): mantém o código do catálogo e a carga que a IA tinha sugerido (v0.9.2.73).
+    if (e._orig && e._orig.name === x.name) {
+      if (e._orig.cid) x.cid = e._orig.cid;
+      if (e._orig.sugerido && x.status === 'done') x.sugerido = e._orig.sugerido;
+    }
+    return x;
   }).filter(function(e) { return e.name; });
 
   pushUndo('Editar exercícios do registro');
@@ -3779,6 +3785,18 @@ var CARGA_A_TESTAR = 'a testar';
 function _semCarga(w) { return !String(w || '').trim() || /^(—|-|\?)$/.test(String(w).trim()); }
 function _cargaATestar(w) { return /^\s*a testar\s*$/i.test(String(w || '')); }
 
+// Carga sugerida x feita (v0.9.2.73). Devolve a sugestão só quando ela difere da carga feita: é o sinal de
+// que a pessoa tentou e fez outra coisa. Comparação de texto normalizado; quem interpreta é a IA, que
+// conhece a notação ("3 pesos", "18-20kg", "cada lado").
+function _normCarga(w) { return String(w || '').toLowerCase().replace(/\s+/g, '').replace(/,/g, '.'); }
+function _sugestaoDiferente(e) {
+  if (!e || e.status !== 'done' || !e.sugerido || _cargaATestar(e.sugerido)) return '';
+  return _normCarga(e.sugerido) !== _normCarga(e.weight) ? e.sugerido : '';
+}
+var _REGRA_CARGA_SUGERIDA = 'CARGA SUGERIDA x FEITA: "a IA tinha sugerido X" e "[IA sugeriu X]" querem dizer que a pessoa ' +
+  'recebeu a sugestão X e fez outra carga. Se fez MENOS, ela tentou e não conseguiu: não repita o mesmo aumento logo em ' +
+  'seguida; mantenha a carga que ela fez e progrida pelas repetições dentro da faixa, ou use um incremento menor. Se fez ' +
+  'MAIS, a sugestão estava leve e dá para subir mais rápido.';
 function _cargaExecutada(nome) {
   var k = String(nome || '').trim().toLowerCase();
   if (!k) return null;
@@ -3789,7 +3807,7 @@ function _cargaExecutada(nome) {
       var e = exs[j];
       if (e.status !== 'done') continue;
       if (String(e.name || '').trim().toLowerCase() !== k) continue;
-      return { sets: e.sets || '', weight: e.weight || '', data: hist[i].date };
+      return { sets: e.sets || '', weight: e.weight || '', data: hist[i].date, sugerido: _sugestaoDiferente(e) };
     }
   }
   return null;
@@ -3817,12 +3835,15 @@ function _aplicarRegistroTreino() {
   pushUndo('Registrar treino: ' + r.label);
 
   var exercises = (r.exercicios || s.exercises || []).map(function(ex, i) {
-    return {
+    var p = _projExercicio(ex);
+    var item = {
       name: ex.name, musculo: ex.musculo || '', isCore: ex.isCore || false,
       sets: _projSets(ex), weight: _projWeight(ex),
-      rest: (function(){ var p = _projExercicio(ex); return (p && p.rest) || ex.rest || ''; })(),
+      rest: (p && p.rest) || ex.rest || '',
       status: r.marcados[i] ? 'done' : 'skipped'
     };
+    if (item.status === 'done' && p && p.weightIA) item.sugerido = p.weightIA;   // carga que a IA sugeriu (v0.9.2.73)
+    return item;
   });
 
   state.history.unshift({
@@ -5270,6 +5291,7 @@ function _projInterpretarAcoes(acoes, dec) {
                    sets: a.sets || (exec && exec.sets) || perm.ex.sets || '',
                    weight: a.weight || (exec && exec.weight) || perm.ex.weight || '',
                    rest: a.rest || perm.ex.rest || '', obs: a.obs || '' };
+      if (a.weight && !_cargaATestar(a.weight)) novo.weightIA = a.weight;   // carga proposta pela IA (v0.9.2.73)
       var deOutraSerie = perm.serie && perm.serie.label !== dec.label && perm.serie.id !== 'score';
       var origem = deOutraSerie ? ' [vem do treino ' + perm.serie.label + ']' : '';
 
@@ -5302,8 +5324,10 @@ function _projInterpretarAcoes(acoes, dec) {
       passos.push({ txt: alvoEx.nome + ' \u2014 ' + mudancas.join(', '), aplicar: function(l) {
         var x = _projAcaoAlvo(l, a.alvo); if (x.erro) return;
         ['sets', 'weight', 'rest', 'obs'].forEach(function(c) { if (a[c] !== undefined && a[c] !== null) l[x.i][c] = a[c]; });
+        if (a.weight && !_cargaATestar(a.weight)) l[x.i].weightIA = a.weight;   // carga proposta pela IA (v0.9.2.73)
       } });
       ['sets', 'weight', 'rest', 'obs'].forEach(function(c) { if (a[c] !== undefined && a[c] !== null) alvoEx[c] = a[c]; });
+      if (a.weight && !_cargaATestar(a.weight)) alvoEx.weightIA = a.weight;
 
     } else if (tipo === 'mover') {
       var mv = _projAcaoAlvo(base, a.alvo);
@@ -5507,6 +5531,8 @@ function _sistemaChatTreino() {
     '- Vocabulário da tela: chame as séries A, B, C... de "treino A", "treino B"; use "série" só no sentido de séries e repetições (3 séries de 10). ' +
     'O treino projetado aparece na tela como "treino de hoje" ou "treino montado"; não use "projetar" nem "projeção" com o usuário.\n' +
     '- Texto simples, sem markdown: nada de #, ** ou tabelas. Listas com "- " quando ajudarem.\n' +
+    '- "[IA sugeriu X]" na progressão: a pessoa recebeu X e fez outra carga. Se fez menos, não conseguiu: não proponha ' +
+    'o mesmo aumento de novo logo em seguida.\n' +
     '- DADOS: histórico, progressão de carga, core, ciclismo e exercícios da Biblioteca NÃO estão neste texto. ' +
     'Quando a pergunta depender deles, consulte com as ferramentas ANTES de responder, e só o necessário ' +
     '(por exemplo, só a série em questão). Nunca invente números nem diga que não tem um dado sem consultar.\n' +
@@ -6039,7 +6065,8 @@ function _textoProgressaoCargas(maxSessoes, maxPontos, serie, detalhe) {
         peso: e.weight || '—',
         sets: e.sets || '',
         pulado: e.status && e.status !== 'done',
-        data: h.date
+        data: h.date,
+        sug: _sugestaoDiferente(e)
       });
     });
   });
@@ -6057,10 +6084,10 @@ function _textoProgressaoCargas(maxSessoes, maxPontos, serie, detalhe) {
           if (p.sets && p.sets !== setsAnt) t += ' ' + p.sets;
           setsAnt = p.sets || setsAnt;
           if (!isNaN(d.getTime())) t += ' (' + d.toLocaleDateString('pt-BR', {day:'2-digit',month:'2-digit',year:'2-digit'}) + ')';
-          return t + (p.pulado ? ' [pulado]' : '');
+          return t + (p.pulado ? ' [pulado]' : '') + (p.sug ? ' [IA sugeriu ' + p.sug + ']' : '');
         }).join(' → ');
       }
-      var seq = pts.map(function(p) { return p.peso + (p.pulado ? '(pulado)' : ''); }).join(' → ');
+      var seq = pts.map(function(p) { return p.peso + (p.pulado ? '(pulado)' : '') + (p.sug ? ' [IA sugeriu ' + p.sug + ']' : ''); }).join(' → ');
       var ult = pts[pts.length - 1];
       return '  ' + nome + ': ' + seq + (ult && ult.sets ? '  [séries: ' + ult.sets + ']' : '');
     });
@@ -6544,7 +6571,7 @@ async function projetarTreino() {
     // partir, e a IA inventava um número (40 kg no supino de alguém de quem não sabe nada).
     var aTestar = !exec && _semCarga(e.weight);
     var fonte = exec
-      ? ' | executado em ' + new Date(exec.data).toLocaleDateString('pt-BR')
+      ? ' | executado em ' + new Date(exec.data).toLocaleDateString('pt-BR') + (exec.sugerido ? ' (a IA tinha sugerido ' + exec.sugerido + ')' : '')
       : aTestar ? ' | A TESTAR: nunca registrado e sem carga cadastrada' : ' | nunca registrado — valor de cadastro';
     if (aTestar) peso = '—';
     return '  - ' + (e.name || '?') + ' | atual: ' + sets + ' | ' + peso + fonte +
@@ -6586,6 +6613,7 @@ async function projetarTreino() {
     'O foco e as observações aparecem na tela para o usuário: lá, chame as séries A, B, C... de "treino A", "treino B", ' +
     'use "série" só no sentido de séries e repetições, e não use as palavras "projetar" ou "projeção".\n\n' +
     _notacaoCargas() + '\n\n' + _contextoTreino();
+  if (/a IA tinha sugerido|\[IA sugeriu/.test(msg)) msg += '\n\n' + _REGRA_CARGA_SUGERIDA;   // só quando há o que interpretar
 
   var pedido = { model: _modelo('analise'), max_tokens: 8000,
                  output_config: { effort: ESFORCO_PROJECAO, format: { type: 'json_schema', schema: SCHEMA_PROJECAO } },
@@ -6654,8 +6682,13 @@ function _aplicarRespostaProjecao(data, label) {
     return x && x.nome && porNome[String(x.nome).trim().toLowerCase()];
   }).map(function(x) {
     var nome = String(x.nome).trim();
-    return { nome: nome, sets: x.sets || '', weight: aTestar[nome.toLowerCase()] ? CARGA_A_TESTAR : (x.weight || ''),
-             rest: x.rest || '', obs: x.obs || '' };
+    var peso = aTestar[nome.toLowerCase()] ? CARGA_A_TESTAR : (x.weight || '');
+    var item = { nome: nome, sets: x.sets || '', weight: peso, rest: x.rest || '', obs: x.obs || '' };
+    // A carga sugerida fica guardada à parte (v0.9.2.73): a pessoa corrige `weight` no treino do dia e o
+    // registro grava as duas. Sem isto, quem tentava o aumento, não conseguia e voltava deixava no
+    // histórico só a carga antiga, e a IA sugeria o mesmo aumento de novo.
+    if (peso && peso !== CARGA_A_TESTAR) item.weightIA = peso;
+    return item;
   });
   if (!itens.length) {
     _projChatAviso('O treino montado não bateu com a Biblioteca. Nenhum destes existe no treino ' +
