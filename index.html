@@ -1190,7 +1190,7 @@ var _HOST_CLAUDE = !!(window.claude && typeof window.claude.use === 'function');
   <div class="header-brand">
     <div class="logo">TREINO</div>
     <div class="header-meta">
-      <span class="header-version">v0.9.2.75</span>
+      <span class="header-version">v0.9.2.76</span>
       <span id="dbStamp" title="Última atualização dos dados">⟳ —</span>
     </div>
   </div>
@@ -1269,7 +1269,7 @@ var _HOST_CLAUDE = !!(window.claude && typeof window.claude.use === 'function');
     <div class="perfil-section">
       <div class="perfil-section-title">ROTINA DE TREINO</div>
       <div class="perfil-grid">
-        <div class="perfil-field"><label>Dias de treino/semana</label><input type="number" id="pf-dias" placeholder="Ex: 3" oninput="savePerfil()"></div>
+        <div class="perfil-field"><label>Dias de treino/semana</label><input type="number" id="pf-dias" placeholder="Ex: 3" oninput="savePerfil()" onfocus="_pfDiasFoco()" onchange="_pfDiasMudou()"></div>
         <div class="perfil-field"><label>Treina fins de semana?</label>
           <select id="pf-fds" onchange="savePerfil()">
             <option value="sim">Sim</option>
@@ -2607,6 +2607,7 @@ function loadPerfil() {
     var el = document.getElementById('pf-' + k);
     if (el) el.value = p[k] || '';
   });
+  _pfDiasAntes = String(p.dias || '').trim();   // base da revisão da divisão (v0.9.2.76)
   // Bike fields have hyphenated IDs
   var bikeMap = { bikeModelo: 'pf-bike-modelo', bikeGps: 'pf-bike-gps', bikeRides: 'pf-bike-rides', bikeDuracao: 'pf-bike-duracao', bikeObjetivo: 'pf-bike-objetivo', bikeObs: 'pf-bike-obs' };
   Object.keys(bikeMap).forEach(function(k) {
@@ -4060,6 +4061,195 @@ function _serieDecidida() {
   if (!d || !d.label) return null;
   var s = (state.series || []).find(function(x) { return x.label === d.label; });
   return s ? d : null;   // série removida do Perfil invalida a decisão
+}
+
+// ═══ REVISÃO DA DIVISÃO (v0.9.2.76) ═══
+// Mudar "Dias de treino/semana" no Perfil oferece uma revisão da divisão pela IA. Ela só REAGRUPA os
+// exercícios que já estão nos treinos da fila (nenhum entra, nenhum sai) e indica qual treino vem
+// primeiro; nada muda sem APLICAR, e dá para desfazer. O Core e os treinos fora da fila ficam como
+// estão. Só a mudança manual dispara: detectar sozinho daria alarme falso em férias, viagem ou doença.
+var _pfDiasAntes = null, _revAbort = null;
+// A base é o valor mostrado quando o Perfil abre (e o foco, se ela faltar); depois de cada mudança, o novo valor.
+function _pfDiasFoco() { if (_pfDiasAntes === null) _pfDiasAntes = String((state.perfil || {}).dias || '').trim(); }
+function _pfDiasMudou() {
+  var antes = parseInt(_pfDiasAntes, 10);
+  var novoTxt = String((document.getElementById('pf-dias') || {}).value || '').trim(), novo = parseInt(novoTxt, 10);
+  _pfDiasAntes = novoTxt;
+  if (!(antes >= 1 && antes <= 7) || !(novo >= 1 && novo <= 7) || antes === novo) return;
+  _oferecerRevisaoDivisao(antes, novo);
+}
+function _revSeriesFila() {
+  var cfg = getConfigTreino();
+  var coreS = (state.series || []).find(function(x) { return x.id === 'score'; });
+  var coreLabel = coreS ? coreS.label : null;
+  return (cfg.filaPrincipal || []).filter(function(l) { return l !== coreLabel; })
+    .map(function(l) { return (state.series || []).find(function(x) { return x.label === l; }); })
+    .filter(function(x) { return x && (x.exercises || []).length; });
+}
+function _revBotoes(conf, canc) {
+  var b = document.getElementById('modal-confirm'), c = document.querySelector('#modal .modal-actions .modal-btn:not(.confirm)');
+  [b, c].forEach(function(x) { if (x) { x.style.padding = '8px 12px'; x.style.whiteSpace = 'nowrap'; } });
+  if (b) { b.textContent = conf; b.style.display = ''; }
+  if (c && canc) c.textContent = canc;
+}
+function _oferecerRevisaoDivisao(antes, novo) {
+  if (!_revSeriesFila().length) return;
+  if (!getApiKey()) { toast('Para a IA revisar a divisão, cadastre a chave da API no Perfil'); return; }
+  openModal('DIAS POR SEMANA', [{ type: 'hidden', key: '_', label:
+    'Você mudou de <b>' + antes + '</b> para <b>' + novo + '</b> dias por semana. Quer que a IA revise a divisão dos seus ' +
+    'treinos para a nova frequência?<br><br>Ela só propõe. Nada muda sem você aplicar.' }],
+    // Depois do fechamento desta janela (o openModal fecha ao confirmar), senão a próxima fecharia junto.
+    function() { setTimeout(function() { _revisarDivisao(antes, novo); }, 0); });
+  _revBotoes('REVISAR COM A IA', 'AGORA NÃO');
+}
+function _revPedido(antes, novo, series) {
+  var nomes = [], idx = _catIndice();
+  var blocos = series.map(function(sr) {
+    return sr.label + ' — ' + (sr.name || '') + ':\n' + (sr.exercises || []).map(function(e) {
+      if (nomes.indexOf(e.name) < 0) nomes.push(e.name);
+      var c = (e.cid && idx.porId[e.cid]) || idx.porId[_catIdDoNome(e.name)];
+      return '  - ' + e.name + (c ? ' | ' + c.grupo + (c.sec && c.sec.length ? ' (+ ' + c.sec.join(', ') + ')' : '') : '');
+    }).join('\n');
+  }).join('\n\n');
+  var recentes = (state.history || []).slice(0, 8).map(function(h) {
+    return new Date(h.date).toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' }) + ': ' +
+      (h.serieLabel || '?') + (h.serieName ? ' (' + h.serieName + ')' : '');
+  }).join('\n');
+  var msg = 'Esta pessoa mudou de ' + antes + ' para ' + novo + ' dias de treino por semana. Revise a divisão dos treinos dela ' +
+    'para a nova frequência.\n\n' + buildPerfilTexto() + '\n\n' +
+    'DIVISÃO ATUAL (os treinos se revezam numa fila, nesta ordem, sem ligação com o dia da semana: ' +
+    series.map(function(sr) { return sr.label; }).join(' → ') + '):\n' + blocos + '\n\n' +
+    'ÚLTIMOS TREINOS (mais recente primeiro; as letras são as da divisão ATUAL):\n' + (recentes || '(nenhum)') + '\n\n' +
+    'COMO RESPONDER:\n' +
+    '- Reagrupe SÓ os exercícios acima: nenhum entra, nenhum sai, cada um em exatamente um treino, com o nome exatamente como está.\n' +
+    '- Decida quantos treinos e o que cada um trabalha a partir dos dias por semana, da experiência e dos objetivos. Se a ' +
+    'divisão atual já servir, pode mantê-la.\n' +
+    '- Cada treino é um REPERTÓRIO: antes de cada sessão a IA do app escolhe parte dele. Um treino com mais exercícios não ' +
+    'vira uma sessão mais longa.\n' +
+    '- Os treinos recebem as letras A, B, C... na ordem em que você listar. "nome": curto, em maiúsculas, no estilo dos atuais.\n' +
+    '- "proximo": a letra do treino que deve vir primeiro, olhando os últimos treinos para não repetir logo em seguida o grupo ' +
+    'muscular treinado por último.\n' +
+    '- "divisao": nome curto da divisão. "explicacao": de 2 a 3 frases falando com a pessoa, sem jargão, dizendo o que mudou e por quê.\n' +
+    '- O Core não entra aqui: ele continua igual.';
+  var schema = { type: 'object', additionalProperties: false, required: ['divisao', 'explicacao', 'series', 'proximo'],
+    properties: { divisao: { type: 'string' }, explicacao: { type: 'string' }, proximo: { type: 'string' },
+      series: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['nome', 'exercicios'],
+        properties: { nome: { type: 'string' }, exercicios: { type: 'array', items: { type: 'string', enum: nomes } } } } } } };
+  return { model: _modelo('analise'), max_tokens: 8000,
+    output_config: { effort: ESFORCO_ONBOARDING, format: { type: 'json_schema', schema: schema } },
+    system: 'Você é um personal trainer experiente, integrado a um app de treino. Responda em português do Brasil.',
+    messages: [{ role: 'user', content: msg }] };
+}
+// Confere a proposta: só nomes que existem, cada um uma vez; o que faltar vai para o treino novo que recebeu
+// mais exercícios do treino antigo dele (e a pessoa vê isso na proposta). Letras puladas se já usadas fora da fila.
+function _revNormalizar(obj, series) {
+  if (!obj || !Array.isArray(obj.series) || !obj.series.length) return null;
+  var origem = {}, objPorNome = {}, ordem = [];
+  series.forEach(function(sr) { (sr.exercises || []).forEach(function(e) {
+    if (!(e.name in origem)) { origem[e.name] = sr.label; objPorNome[e.name] = e; ordem.push(e.name); }
+  }); });
+  var usados = {}, novas = [];
+  obj.series.forEach(function(ns) {
+    var lista = (ns.exercicios || []).filter(function(n) { if (!(n in origem) || usados[n]) return false; usados[n] = true; return true; });
+    if (lista.length) novas.push({ nome: String(ns.nome || '').trim().toUpperCase() || 'TREINO', exercicios: lista });
+  });
+  if (!novas.length) return null;
+  var faltaram = ordem.filter(function(n) { return !usados[n]; });
+  faltaram.forEach(function(n) {
+    var lab = origem[n], melhor = 0, max = -1;
+    novas.forEach(function(ns, i) { var c = ns.exercicios.filter(function(x) { return origem[x] === lab; }).length; if (c > max) { max = c; melhor = i; } });
+    novas[melhor].exercicios.push(n);
+  });
+  var idsFila = series.map(function(sr) { return sr.id; });
+  var ocupadas = (state.series || []).filter(function(sr) { return idsFila.indexOf(sr.id) < 0; }).map(function(sr) { return sr.label; });
+  var letras = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').filter(function(l) { return ocupadas.indexOf(l) < 0; });
+  var mapaLetra = {};
+  novas.forEach(function(ns, i) {
+    mapaLetra['ABCDEFGHIJKLMNOPQRSTUVWXYZ'.charAt(i)] = letras[i];
+    ns.label = letras[i];
+    ns.de = [];
+    ns.exercicios.forEach(function(x) { if (ns.de.indexOf(origem[x]) < 0) ns.de.push(origem[x]); });
+  });
+  var prox = mapaLetra[String(obj.proximo || '').trim().toUpperCase().charAt(0)] || novas[0].label;
+  return { divisao: String(obj.divisao || '').trim(), explicacao: String(obj.explicacao || '').trim(),
+           series: novas, proximo: prox, faltaram: faltaram, objPorNome: objPorNome, origem: origem };
+}
+async function _revisarDivisao(antes, novo) {
+  var series = _revSeriesFila();
+  if (!series.length) return;
+  var ctl = new AbortController(); _revAbort = ctl;
+  openModal('REVISANDO A DIVISÃO', [{ type: 'hidden', key: '_', label: 'A IA está montando a proposta. Leva cerca de um minuto.' }], null);
+  var bt = document.getElementById('modal-confirm'); if (bt) bt.style.display = 'none';
+  var cc = document.querySelector('#modal .modal-actions .modal-btn:not(.confirm)');
+  if (cc) cc.onclick = function() { if (_revAbort) { var a = _revAbort; _revAbort = null; a.abort(); } closeModal(); };
+  try {
+    var resp = await _fetchAnthropic({
+      method: 'POST', signal: ctl.signal,
+      headers: { 'Content-Type': 'application/json', 'x-api-key': getApiKey(),
+                 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
+      body: JSON.stringify(_revPedido(antes, novo, series))
+    });
+    var data = await resp.json().catch(function() { return null; });
+    if (_revAbort !== ctl || !document.getElementById('modal').classList.contains('open')) return;
+    var obj = null;
+    try { obj = JSON.parse((_textoResposta(data) || '').replace(/```json|```/g, '').trim()); } catch (e) {}
+    var prop = obj && _revNormalizar(obj, series);
+    if (!prop) { closeModal(); toast('Revisão da divisão: ' + (_obMotivo(resp.status, data) || 'a resposta da IA veio incompleta.')); return; }
+    _revMostrar(prop, antes, novo);
+  } catch (e) {
+    if (_revAbort !== ctl) return;
+    closeModal();
+    if (!(e && e.name === 'AbortError')) toast('Revisão da divisão: sem conexão com a IA. Confira a internet e tente de novo.');
+  } finally { if (_revAbort === ctl) _revAbort = null; }
+}
+function _revMostrar(prop, antes, novo) {
+  var bloco = function(ns) {
+    return '<div style="margin-top:12px"><div style="font-family:DM Mono,monospace;font-size:11px;color:var(--accent);letter-spacing:1px">' +
+      escHtml(ns.label + ' · ' + ns.nome + (ns.de.length ? ' (era ' + ns.de.join(' + ') + ')' : '')) + '</div>' +
+      '<div style="font-family:DM Mono,monospace;font-size:11px;line-height:1.7;margin-top:4px">' + ns.exercicios.map(escHtml).join('<br>') + '</div></div>';
+  };
+  var temCore = (state.series || []).some(function(x) { return x.id === 'score'; });
+  openModal('PROPOSTA DA IA', [{ type: 'hidden', key: '_', label:
+    '<b>De ' + antes + ' para ' + novo + ' dias' + (prop.divisao ? ': ' + escHtml(prop.divisao) : '') + '.</b><br>' + escHtml(prop.explicacao) +
+    '<div style="max-height:46vh;overflow:auto;margin-top:4px">' + prop.series.map(bloco).join('') + '</div>' +
+    (prop.faltaram.length ? '<div style="margin-top:10px;font-size:12px">Não vieram na proposta e ficaram no treino onde estava a maior ' +
+      'parte do treino antigo deles: ' + prop.faltaram.map(escHtml).join(', ') + '.</div>' : '') +
+    '<div style="margin-top:12px;font-size:12px">' + (temCore ? 'O Core continua igual. ' : '') + 'O próximo treino será o ' + escHtml(prop.proximo) + '.</div>' }],
+    function() { _aplicarRevisaoDivisao(prop); });
+  _revBotoes('APLICAR', 'MANTER COMO ESTÁ');
+}
+function _aplicarRevisaoDivisao(prop) {
+  var antigas = _revSeriesFila();
+  if (!antigas.length) return;
+  pushUndo('Revisar divisão');
+  var idsAntigos = antigas.map(function(x) { return x.id; }), usadoId = {};
+  var novas = prop.series.map(function(ns) {
+    // O id (e os demais campos) vem da série antiga que mais contribuiu, para quem apontava para ela continuar apontando.
+    var conta = {};
+    ns.exercicios.forEach(function(n) { var l = prop.origem[n]; conta[l] = (conta[l] || 0) + 1; });
+    var base = antigas.slice().sort(function(a, b) { return (conta[b.label] || 0) - (conta[a.label] || 0); })
+      .find(function(x) { return !usadoId[x.id] && conta[x.label]; });
+    var nova = base ? Object.assign({}, base) : { lastDone: null, variants: ['Principal'], activeVariant: 0 };
+    nova.id = base ? base.id : 's' + uid();
+    usadoId[nova.id] = true;
+    nova.label = ns.label; nova.name = ns.nome;
+    nova.exercises = ns.exercicios.map(function(n) { return prop.objPorNome[n]; });
+    return nova;
+  });
+  var fora = (state.series || []).filter(function(x) { return idsAntigos.indexOf(x.id) < 0; });
+  state.series = novas.concat(fora);
+  if (state.perfil && state.perfil.configTreino) {
+    var cfg = state.perfil.configTreino, labelsFora = fora.map(function(x) { return x.label; });
+    cfg.filaPrincipal = novas.map(function(x) { return x.label; });
+    cfg.intercaladas = (cfg.intercaladas || []).filter(function(ic) { return labelsFora.indexOf(ic.label) >= 0; });
+    cfg.complementares = (cfg.complementares || []).filter(function(c) { return labelsFora.indexOf(c.label) >= 0; });
+  }
+  // O treino montado e a conversa eram da divisão antiga: a decisão nova começa limpa.
+  state.proximoDecidido = { label: prop.proximo, motivo: 'Indicado pela IA na revisão da divisão', origem: 'ia', em: new Date().toISOString() };
+  saveState();
+  try { loadConfigTreino(); } catch (e) {}
+  renderAgendaLinear();
+  toast('Divisão revisada ✓ Próximo treino: ' + prop.proximo);
 }
 
 function _aplicarDecisaoTreino(label, motivo, origem) {
@@ -14114,7 +14304,9 @@ function datepickerInlineHTML(key, targetInputId) {
 function closeModal() {
   document.getElementById('modal').classList.remove('open');
   var cb = document.getElementById('modal-confirm');
-  if (cb) { cb.style.display = ''; cb.textContent = 'CONFIRMAR'; }
+  if (cb) { cb.style.display = ''; cb.textContent = 'CONFIRMAR'; cb.style.padding = ''; cb.style.whiteSpace = ''; }
+  var cc = document.querySelector('#modal .modal-actions .modal-btn:not(.confirm)');
+  if (cc) { cc.textContent = 'CANCELAR'; cc.style.padding = ''; cc.style.whiteSpace = ''; cc.onclick = null; }
   modalCallback = null;
   // Conflito detectado enquanto outro modal estava aberto (v0.9.2.35).
   if (_conflitoAbrirAoFechar && _conflitoNuvem) setTimeout(_abrirConflitoQuandoLivre, 0);
