@@ -1192,7 +1192,7 @@ var _HOST_CLAUDE = !!(window.claude && typeof window.claude.use === 'function');
   <div class="header-brand">
     <div class="logo">TREINO</div>
     <div class="header-meta">
-      <span class="header-version">v0.9.2.79</span>
+      <span class="header-version">v0.9.2.80</span>
       <span id="dbStamp" title="Última atualização dos dados">⟳ —</span>
     </div>
   </div>
@@ -16792,7 +16792,7 @@ loadPersistedState(function() {
   // Register Service Worker for PWA
   // Dentro do Claude o app é um artefato, não um PWA: sem service worker.
   if ('serviceWorker' in navigator && !_HOST_CLAUDE) {
-    window.addEventListener('load', function() {
+    var _registrarSW = function() {
       // updateViaCache:'none' — o próprio sw.js nunca vem do cache HTTP, senão a correção
       // de cache pode nunca chegar ao aparelho que está preso numa versão antiga.
       navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then(function(reg) {
@@ -16814,7 +16814,11 @@ loadPersistedState(function() {
       navigator.serviceWorker.addEventListener('controllerchange', function() {
         window.location.reload();
       });
-    });
+    };
+    // Este trecho roda depois da leitura do IndexedDB (v0.9.2.80): se a página terminasse de carregar antes,
+    // o 'load' já tinha passado e o registro era pulado naquela abertura (sem modo offline para quem é novo).
+    if (document.readyState === 'complete') _registrarSW();
+    else window.addEventListener('load', _registrarSW);
   }
 });
 </script>
