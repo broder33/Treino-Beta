@@ -1192,7 +1192,7 @@ var _HOST_CLAUDE = !!(window.claude && typeof window.claude.use === 'function');
   <div class="header-brand">
     <div class="logo">TREINO</div>
     <div class="header-meta">
-      <span class="header-version">v0.9.2.81</span>
+      <span class="header-version">v0.9.2.82</span>
       <span id="dbStamp" title="Última atualização dos dados">⟳ —</span>
     </div>
   </div>
@@ -16802,8 +16802,9 @@ loadPersistedState(function() {
           var newWorker = reg.installing;
           newWorker.addEventListener('statechange', function() {
             if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+              // Sem recarregar aqui (v0.9.2.82): quem recarrega é o 'controllerchange', logo abaixo. As duas
+              // recargas quase juntas deixavam a abertura seguinte à atualização travada, carregando sem fim.
               newWorker.postMessage({ type: 'SKIP_WAITING' });
-              window.location.reload();
             }
           });
         });
