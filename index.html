@@ -1275,7 +1275,7 @@ var _HOST_CLAUDE = !!(window.claude && typeof window.claude.use === 'function');
   <div class="header-brand">
     <div class="logo">TREINO</div>
     <div class="header-meta">
-      <span class="header-version">v0.9.2.87</span>
+      <span class="header-version">v0.9.2.88</span>
       <span id="dbStamp" title="Última atualização dos dados">⟳ —</span>
     </div>
   </div>
@@ -15107,6 +15107,12 @@ async function supabaseSave(_retentativa) {
         result = upd;
       }
     } else {
+      // Só o primeiro envio de uma conta nova chega aqui. Se a linha já existir (outro aparelho
+      // criou a conta entre a leitura e agora), é conflito, não envio (v0.9.2.88).
+      var ver = await supabaseWithTimeout(() =>
+        dbu.from('user_data').select('updated_at').eq('id', _supabaseUser.id).limit(1), 8000);
+      if (ver.error) throw new Error(ver.error.message || 'leitura antes do primeiro envio');
+      if (ver.data && ver.data[0] && ver.data[0].updated_at) { await _conflitoNoEnvio(dbu, ver.data[0].updated_at); return; }
       result = await supabaseWithTimeout(() =>
         dbu.from('user_data').upsert({
           id: _supabaseUser.id,
@@ -15191,6 +15197,14 @@ async function supabaseLoad() {
       // v0.9.2.36: antes de perguntar, junta o que da para juntar sem inventar (registros por id).
       _tentarMesclar(data[0].state, data[0].updated_at);
       return;
+    }
+    // SEM ÂNCORA (v0.9.2.88): este aparelho nunca falou com a nuvem, então o carimbo local não diz
+    // nada sobre ela. Um aparelho novo, vazio e recém-aberto, parecia "mais novo" e o envio apagava
+    // tudo o que havia na conta. Vazio: baixa. Com dados próprios: junta ou pergunta. Nunca escreve
+    // por cima de uma nuvem que não viu.
+    if (!state._syncBase && data[0].updated_at && cloudUpdatedAt !== localUpdatedAt) {
+      if (_semDadosProprios()) localUpdatedAt = 0;
+      else { _supabaseLoadComplete = true; _tentarMesclar(data[0].state, data[0].updated_at); return; }
     }
     // Cloud is newer OR updated_at is null (can't compare — prefer cloud): load from cloud
     if (cloudUpdatedAt > localUpdatedAt || (!data[0].updated_at && data[0].state)) {
@@ -15421,7 +15435,8 @@ function _syncPainelConflito() {
   document.getElementById('modal-body').innerHTML =
     '<div style="display:flex;flex-direction:column;gap:10px">' +
       '<div style="font-size:12px;color:var(--accent2);line-height:1.5;padding:2px">' +
-        'Os dois lados foram alterados desde a \u00faltima vez que este aparelho falou com a nuvem.' +
+        (c.base ? 'Os dois lados foram alterados desde a \u00faltima vez que este aparelho falou com a nuvem.'
+                : 'Este aparelho nunca tinha falado com a nuvem, e os dois lados t\u00eam dados.') +
       '</div>' +
       '<div style="font-size:12px;color:var(--text);line-height:1.5;padding:2px">' +
         'Treinos e pedais dos DOIS lados s\u00e3o mantidos em qualquer escolha. ' +
@@ -16261,7 +16276,32 @@ function _gravarBaseSync(iso, conteudo) {
   } catch (e) { console.warn('base da sincronização não gravada:', e && e.message); }
 }
 // Só vale se for a base da âncora ATUAL; senão a mescla volta ao comportamento antigo (pergunta).
+// Aparelho que nunca falou com a nuvem (v0.9.2.88): o ponto de partida dele é o app recém-instalado.
+// Com essa base, o que ninguém mexeu aqui vale o da nuvem, e só o que a pessoa preencheu neste
+// aparelho disputa com o que está lá.
+function _baseDeFabrica() {
+  var f = loadState();
+  f.perfil = JSON.parse(JSON.stringify(DEFAULT_PERFIL));
+  _normalizarObjeto(f);
+  f._fabrica = true;
+  return f;
+}
+// O aparelho ainda está como veio de fábrica? Ignora o que o próprio app grava ao abrir.
+function _semDadosProprios() {
+  var limpo = function(o) {
+    var r = {};
+    Object.keys(o).forEach(function(k) {
+      if (k.indexOf('_migracao') === 0 || k === '_fabrica' || k === '_updatedAt') return;
+      if (Array.isArray(o[k]) && !o[k].length) return;
+      r[k] = o[k];
+    });
+    return _assinatura(r);
+  };
+  return limpo(buildCloudPayload()) === limpo(stripUIFields(_baseDeFabrica()));
+}
+
 function _lerBaseSync() {
+  if (!state._syncBase) return _baseDeFabrica();
   try {
     var b = JSON.parse(localStorage.getItem(SYNC_BASE_KEY) || 'null');
     if (!b || !b.estado || !state._syncBase) return null;
@@ -16376,7 +16416,8 @@ function _mesclarEstados(preferido, outro, base) {
   _ressincronizarSeries(serA, m.history, nomes);
   _ressincronizarSeries(serB, m.history, nomes);
   m.series = serA;
-  if (O && O.series) {
+  // Sem âncora, dois conjuntos de treinos montados em separado não se misturam: vale um dos dois.
+  if (O && O.series && !(O._fabrica && serA.length && serB.length)) {
     var serO = JSON.parse(JSON.stringify(O.series));
     _ressincronizarSeries(serO, m.history, nomes);
     var confS = [];
@@ -16401,7 +16442,7 @@ function _mesclarEstados(preferido, outro, base) {
     if (k.indexOf('_migracao') === 0) { m[k] = va || vb; return; }
     if (_MESCLA_UNIAO_OBJ.indexOf(k) >= 0) { m[k] = Object.assign({}, vb || {}, va || {}); return; }
     if (_MESCLA_TRANSITORIOS.indexOf(k) >= 0) {
-      var v = bMaisNovo ? vb : va;
+      var v = (O && O._fabrica && (va === undefined || vb === undefined)) ? (va === undefined ? vb : va) : (bMaisNovo ? vb : va);
       if (v === undefined) delete m[k]; else m[k] = v;
       return;
     }
@@ -16767,7 +16808,7 @@ loadPersistedState(function() {
       if (h && h.variant === 'Contínuo') _sincronizarBiblioteca(h.exercises);
     });
     state._migracaoBibSyncV1 = true;
-    saveState();
+    saveState(true);   // não é edição do usuário: não carimba (v0.9.2.88)
   }
 
   // Migração: zerar o Powerlock de corrente que nunca foi montada.
@@ -16784,7 +16825,7 @@ loadPersistedState(function() {
       }
     });
     state._migracaoPowerlockEsperaV1 = true;
-    saveState();
+    saveState(true);   // não é edição do usuário: não carimba (v0.9.2.88)
   }
 
   // Migração: Hiperextensão no Banco sai de PERNAS (D) e vai para CORE.
@@ -16809,7 +16850,7 @@ loadPersistedState(function() {
       }
     }
     state._migracaoHiperextensaoCoreV1 = true;
-    saveState();
+    saveState(true);   // não é edição do usuário: não carimba (v0.9.2.88)
   }
 
   // Migração: desfaz a deriva de arredondamento do odômetro e reordena as listas.
@@ -16865,7 +16906,7 @@ loadPersistedState(function() {
     _ordenarPorData(state.bikeHistory);
     _ordenarPorData(state.history);
     state._migracaoOdoPrecisaoV1 = true;
-    saveState();
+    saveState(true);   // não é edição do usuário: não carimba (v0.9.2.88)
   }
 
   render();
