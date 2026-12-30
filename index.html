@@ -816,6 +816,8 @@ var _HOST_CLAUDE = !!(window.claude && typeof window.claude.use === 'function');
     pointer-events: none;
   }
   .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  /* Aviso de duas ou mais linhas (v0.9.2.87): a pílula vira uma forma oval que corta o texto. */
+  .toast.longo { width: max-content; max-width: calc(100vw - 40px); box-sizing: border-box; border-radius: 12px; padding: 12px 16px; line-height: 1.5; }
   .plan-ex-card {
     background: rgba(60,170,255,.03);
     border-color: rgba(60,170,255,.25) !important;
@@ -1273,7 +1275,7 @@ var _HOST_CLAUDE = !!(window.claude && typeof window.claude.use === 'function');
   <div class="header-brand">
     <div class="logo">TREINO</div>
     <div class="header-meta">
-      <span class="header-version">v0.9.2.86</span>
+      <span class="header-version">v0.9.2.87</span>
       <span id="dbStamp" title="Última atualização dos dados">⟳ —</span>
     </div>
   </div>
@@ -1816,7 +1818,7 @@ function fetchExNotes(exId, exName) {
   }).then(function(r) { return r.json(); }).then(function(data) {
     var text = Array.isArray(data.content) ? data.content.map(function(c) { return c.text||''; }).join('') : '';
     if (!text || data.error) {
-      el.innerHTML = 'Erro ao consultar a IA. <button onclick="recarregarExNotes(\'' + _escAtribJs(exId) + '\',\'' + _escAtribJs(exName) + '\')" style="font-family:DM Mono,monospace;font-size:9px;background:none;border:1px solid var(--border);color:var(--muted);border-radius:4px;padding:2px 8px;cursor:pointer">↺ tentar novamente</button>';
+      el.innerHTML = (escHtml(_avisoTeto(data)) || 'Erro ao consultar a IA.') + ' <button onclick="recarregarExNotes(\'' + _escAtribJs(exId) + '\',\'' + _escAtribJs(exName) + '\')" style="font-family:DM Mono,monospace;font-size:9px;background:none;border:1px solid var(--border);color:var(--muted);border-radius:4px;padding:2px 8px;cursor:pointer">↺ tentar novamente</button>';
       return;
     }
     var limpo = _explicacaoTexto(text);
@@ -2538,10 +2540,34 @@ function _textoResposta(data) {
     .map(function(b) { return b.text || ''; }).join('');
 }
 
+// Teto de gasto da chave atingido (v0.9.2.87). A API recusa com HTTP 400 e um texto em inglês que
+// começa com "You have reached your specified [workspace] API usage limits" e diz quando o acesso
+// volta, em UTC. O teto do nível da conta usa 429 e o código enforced_spend_limit_reached.
+// Devolve a frase em português, com a data no fuso do aparelho, ou '' quando o erro é outro.
+function _avisoTeto(data) {
+  var e = (data && data.error) || {}, txt = String(e.message || '');
+  if (!/reached your (specified )?(workspace )?API usage limits/i.test(txt) &&
+      !(e.details && e.details.error_code === 'enforced_spend_limit_reached')) return '';
+  var frase = 'O limite de gasto da IA deste mês acabou.';
+  var m = txt.match(/(\d{4}-\d{2}-\d{2}) at (\d{2}:\d{2}) UTC/);
+  var d = m && new Date(m[1] + 'T' + m[2] + ':00Z');
+  if (!d || isNaN(d.getTime())) return frase;
+  var dd = function(n) { return (n < 10 ? '0' : '') + n; };
+  return frase + ' Ela volta em ' + dd(d.getDate()) + '/' + dd(d.getMonth() + 1) + ' às ' + d.getHours() + 'h' +
+    (d.getMinutes() ? dd(d.getMinutes()) : '') + '.';
+}
+// Mostra o aviso do teto, com tempo para ler. Devolve false quando o erro é outro.
+function _toastTeto(data) {
+  var t = _avisoTeto(data);
+  if (t) toast(t, 8000);
+  return !!t;
+}
+
 // Motivo legivel quando nao veio resposta util: erro da API (modelo aposentado, chave, limite
 // de uso) ou resposta cortada pelo teto de tokens.
 function _motivoFalhaAPI(data) {
   if (!data) return 'sem resposta da API';
+  if (_avisoTeto(data)) return _avisoTeto(data);
   if (data.error) return (data.error.type ? data.error.type + ': ' : '') + (data.error.message || 'erro da API');
   if (data.stop_reason === 'max_tokens') return 'resposta cortada pelo limite de tokens';
   return null;
@@ -4504,7 +4530,7 @@ async function _revisarDivisao(antes, novo) {
     var obj = null;
     try { obj = JSON.parse((_textoResposta(data) || '').replace(/```json|```/g, '').trim()); } catch (e) {}
     var prop = obj && _revNormalizar(obj, series);
-    if (!prop) { closeModal(); toast('Revisão da divisão: ' + (_obMotivo(resp.status, data) || 'a resposta da IA veio incompleta.')); return; }
+    if (!prop) { closeModal(); if (!_toastTeto(data)) toast('Revisão da divisão: ' + (_obMotivo(resp.status, data) || 'a resposta da IA veio incompleta.')); return; }
     _revMostrar(prop, antes, novo);
   } catch (e) {
     if (_revAbort !== ctl) return;
@@ -5214,6 +5240,7 @@ async function _obGerar() {
 // Motivo legível de uma falha da API, para a chave e para a montagem.
 function _obMotivo(status, data) {
   var e = (data && data.error) || {}, txt = String(e.message || '');
+  if (_avisoTeto(data)) return _avisoTeto(data);
   if (status === 401 || e.type === 'authentication_error') return 'Chave inválida. Confira se copiou a chave inteira.';
   if (status === 403 || e.type === 'permission_error') return 'Esta chave não tem permissão para usar a API.';
   if (/credit balance/i.test(txt)) return 'A chave funciona, mas a conta está sem crédito. Adicione crédito em console.anthropic.com, em Billing.';
@@ -7280,7 +7307,7 @@ function _aplicarRespostaProjecao(data, label) {
     if (m) { try { obj = JSON.parse(m[0]); } catch (e2) {} }
   }
   var tp = obj && obj.treinoProjetado;
-  if (!tp || !tp.exercicios || !tp.exercicios.length) { toast(_motivoFalhaAPI(data) ? 'Falha na IA: ' + _motivoFalhaAPI(data) : 'Não consegui ler o treino que a IA montou'); return false; }
+  if (!tp || !tp.exercicios || !tp.exercicios.length) { if (!_toastTeto(data)) toast(_motivoFalhaAPI(data) ? 'Falha na IA: ' + _motivoFalhaAPI(data) : 'Não consegui ler o treino que a IA montou'); return false; }
 
   // Guarda so o que casa com a Biblioteca. Exercicio inventado pelo modelo nao entra: o
   // registro grava o que existe na serie, e um nome solto viraria carga orfa.
@@ -7422,7 +7449,7 @@ async function _acompanharProjecao() {
   }
   if (linha.status === 'erro') {
     _encerrarProjecaoPendente(pend.id);
-    toast('Falha na IA: ' + (_motivoFalhaAPI(linha.resposta) || linha.erro || 'erro no servidor'));
+    if (!_toastTeto(linha.resposta)) toast('Falha na IA: ' + (_motivoFalhaAPI(linha.resposta) || linha.erro || 'erro no servidor'));
     return;
   }
   if (Date.now() - new Date(pend.em).getTime() > _PROJ_LIMITE_MS) {
@@ -14097,7 +14124,7 @@ function verificarDuplicatasHistoricoCompleto() {
       })
     }).then(function(r) { return r.json(); }).then(function(data) {
       var text = _textoResposta(data);
-      if (!text) { toast('Erro ao verificar duplicatas' + (_motivoFalhaAPI(data) ? ': ' + _motivoFalhaAPI(data) : '.')); return; }
+      if (!text) { if (!_toastTeto(data)) toast('Erro ao verificar duplicatas' + (_motivoFalhaAPI(data) ? ': ' + _motivoFalhaAPI(data) : '.')); return; }
       try {
         var parsed = JSON.parse(text.replace(/```json|```/g, '').trim());
         if (parsed.pares && parsed.pares.length > 0) {
@@ -14259,6 +14286,7 @@ function consultarIAParaDuplicata(globalIdx) {
       headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
       body: JSON.stringify({ model: _modelo('rapido'), max_tokens: 1500, messages: [{ role: 'user', content: prompt }] })
     }).then(function(r) { return r.json(); }).then(function(data) {
+      if (_toastTeto(data)) { if (btn) { btn.textContent = '↩ IA'; btn.disabled = false; } return; }
       var text = _textoResposta(data) || '';
       handleResponse(text);
     }).catch(function() {
@@ -14509,6 +14537,7 @@ Regras:
       })
     });
     const data = await response.json();
+    if (_toastTeto(data)) { btn.classList.remove('loading'); btn.textContent = '✦'; return; }
     const suggested = data.content?.map(c => c.text||'').join('').trim();
 
     if (!suggested) throw new Error('empty');
@@ -14762,11 +14791,16 @@ function rerenderSerie(serieId) {
   setTimeout(autoResizeAll, 0);
 }
 
-function toast(msg) {
+// `ms`: tempo na tela, para avisos longos. O relógio do aviso anterior é cancelado (v0.9.2.87): sem isso,
+// o de "Montando o treino…" apagava antes da hora o aviso que viesse logo depois.
+var _toastRelogio = null;
+function toast(msg, ms) {
   const t = document.getElementById('toast');
   t.textContent = msg;
+  t.classList.toggle('longo', !!ms);
   t.classList.add('show');
-  setTimeout(() => t.classList.remove('show'), 2500);
+  if (_toastRelogio) clearTimeout(_toastRelogio);
+  _toastRelogio = setTimeout(() => t.classList.remove('show'), ms || 2500);
 }
 
 // Texto dentro de string JS entre aspas simples, num atributo HTML entre aspas duplas (onclick="f('...')").
