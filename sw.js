@@ -1,9 +1,9 @@
-const CACHE_NAME = 'treino-v649';
+const CACHE_NAME = 'treino-v650';
 // Cache próprio das ilustrações (ex/*.webp): fica fora da troca de versão, para não baixar
 // tudo de novo a cada atualização do app. Se um desenho mudar, trocar o sufixo -v1.
 // v2 (v0.9.2.68): desenhos trocados (agachamentos, rosca inversa) e o de tríceps nas paralelas,
 // que estava vazio e ficou guardado assim nos aparelhos. Trocar o sufixo descarta o cache antigo.
-const CACHE_EX = 'treino-ex-v5';   // v5 (v0.9.2.82): 42 desenhos com os quadros na ordem certa (início à esquerda, fim à direita)
+const CACHE_EX = 'treino-ex-v6';   // v6 (v0.9.2.83): remada unilateral na polia e escalador redesenhados
 const INDEX_CACHE_KEY = './index.html';
 
 self.addEventListener('message', function(event) {
