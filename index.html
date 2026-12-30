@@ -1275,7 +1275,7 @@ var _HOST_CLAUDE = !!(window.claude && typeof window.claude.use === 'function');
   <div class="header-brand">
     <div class="logo">TREINO</div>
     <div class="header-meta">
-      <span class="header-version">v0.9.2.88</span>
+      <span class="header-version">v0.9.2.91</span>
       <span id="dbStamp" title="Última atualização dos dados">⟳ —</span>
     </div>
   </div>
@@ -2415,8 +2415,9 @@ function renderBiblioteca(activeId) {
     if (!isOpen) {
       var rect = btnAdd.getBoundingClientRect();
       drop.style.top = (rect.bottom + 6) + 'px';
-      drop.style.left = (rect.left) + 'px';
       drop.classList.add('open');
+      // Em tela estreita o botão fica à direita e o menu saía da tela (v0.9.2.91).
+      drop.style.left = Math.max(8, Math.min(rect.left, document.documentElement.clientWidth - drop.offsetWidth - 8)) + 'px';
     }
   };
   var drop = document.createElement('div');
@@ -5025,8 +5026,7 @@ function _dicaDoCartao(dec, p) {
     return null;
   }
   var tp = dec.treino;
-  var projetando = state._projecaoPendente && state._projecaoPendente.label === dec.label;
-  if (projetando) return null;
+  if (_estaMontando(dec.label)) return null;
   if (!tp) {
     if (v['agenda-projetar']) return null;
     // Com o passo único (v0.9.2.70) este estado só aparece quando a IA não montou o treino
@@ -6536,9 +6536,10 @@ function renderProximoTreino() {
         : linha('var(--muted)', dec.origem === 'ia' ? 'Sugerido pela IA.' : 'Escolhido por você.')) +
       (cargaPedal ? linha('var(--bike-chuva)', '\ud83d\udeb2 ' + escHtml(cargaPedal)) : '');
     var tp = dec.treino;
-    var projetando = state._projecaoPendente && state._projecaoPendente.label === dec.label;
+    var projetando = _estaMontando(dec.label);
     if (tp) rodape += linha('var(--accent)', '\u25b8 ' + escHtml(tp.foco || 'Treino montado'));
-    if (projetando) rodape += linha('var(--accent)', '\u23f3 A IA est\u00e1 montando o treino \u2014 pode bloquear o celular ou fechar o app.');
+    if (projetando) rodape += linha('var(--accent)', '\u23f3 A IA est\u00e1 montando o treino' +
+      (state._projecaoPendente ? ' \u2014 pode bloquear o celular ou fechar o app.' : '.'));   // só o servidor aguenta isso
     // Nomes que dizem o que fazem (v0.9.2.70). CONCLUIR E SALVAR só aparece quando existe o treino
     // do dia: antes dele, "registrar o quê?". Lançar sem a IA continua na barra ACRESCENTAR.
     botoes =
@@ -7196,9 +7197,19 @@ function _cardioDaResposta(c) {
     quando: c.quando === 'antes' ? 'antes' : 'depois', motivo: motivo };
 }
 
+// Um pedido por vez (v0.9.2.90). O botão só travava depois de o servidor aceitar o pedido, e no caminho
+// direto não travava nunca: um segundo toque pedia, e cobrava, outro treino. `_projecaoPendente` cobre
+// a espera pelo servidor; isto cobre o resto. Fica em memória: recarregar a página cancela o pedido direto.
+var _montandoTreino = null;
+function _estaMontando(label) {
+  if (state._projecaoPendente && state._projecaoPendente.label === label) return true;
+  return !!(_montandoTreino && _montandoTreino.label === label && Date.now() - _montandoTreino.em < _PROJ_LIMITE_MS);
+}
+
 async function projetarTreino() {
   var dec = _serieDecidida();
   if (!dec) { toast('Defina o próximo treino primeiro'); return; }
+  if (_estaMontando(dec.label)) return;
   var serie = (state.series || []).find(function(x) { return x.label === dec.label; });
   if (!serie) { toast('Treino não encontrado'); return; }
   var todos = _catalogoDaSessao(serie);
@@ -7269,6 +7280,13 @@ async function projetarTreino() {
                  system: getPLANO_SYSTEM(), messages: [{ role: 'user', content: msg }] };
   _dicaVista('agenda-projetar');   // gravada junto com a projeção
 
+  var esta = _montandoTreino = { label: dec.label, em: Date.now() };
+  renderAgendaLinear();
+  try { await _pedirMontagem(pedido, dec); }
+  finally { if (_montandoTreino === esta) { _montandoTreino = null; renderAgendaLinear(); } }
+}
+
+async function _pedirMontagem(pedido, dec) {
   // No servidor quando há sessão: a chamada sobrevive a celular bloqueado e app fechado.
   // Sem sessão (ou se a função falhar ao receber o pedido), o caminho direto de antes.
   if (await _projetarNoServidor(pedido, dec.label)) return;
@@ -14761,7 +14779,7 @@ function closeModal() {
   var cb = document.getElementById('modal-confirm');
   if (cb) { cb.style.display = ''; cb.textContent = 'CONFIRMAR'; cb.style.padding = ''; cb.style.whiteSpace = ''; }
   var cc = document.querySelector('#modal .modal-actions .modal-btn:not(.confirm)');
-  if (cc) { cc.textContent = 'CANCELAR'; cc.style.padding = ''; cc.style.whiteSpace = ''; cc.onclick = null; }
+  if (cc) { cc.textContent = 'CANCELAR'; cc.style.padding = ''; cc.style.whiteSpace = ''; cc.onclick = closeModal; }   // null deixava o botão sem ação (v0.9.2.89)
   modalCallback = null;
   // Conflito detectado enquanto outro modal estava aberto (v0.9.2.35).
   if (_conflitoAbrirAoFechar && _conflitoNuvem) setTimeout(_abrirConflitoQuandoLivre, 0);
@@ -14814,8 +14832,10 @@ function resetData() {
   openModal('RESETAR TODOS OS DADOS', [
     { label: '⚠️ ATENÇÃO: Esta ação apaga todos os seus exercícios, histórico e perfil. Esta ação não pode ser desfeita.', key: '_', type: 'hidden', placeholder: '' }
   ], function() {
+    var ancora = state._syncBase;   // sem ela, o envio do estado zerado viraria conflito (v0.9.2.89)
     state = JSON.parse(JSON.stringify(DEFAULT_DATA));
     state._version = DATA_VERSION;
+    if (ancora) state._syncBase = ancora;
     localStorage.removeItem(STORAGE_KEY);
     saveState();
     render();
@@ -14909,7 +14929,9 @@ async function supabaseInit() {
       _authListenerRegistered = true;
       db.auth.onAuthStateChange(async function(event, session) {
         if (event === 'SIGNED_IN' && session && session.user) {
-          var wasLoggedOut = !_supabaseUser;
+          // Outra aba deste navegador pode ter entrado com outra conta (v0.9.2.89).
+          var wasLoggedOut = !_supabaseUser || _supabaseUser.id !== session.user.id;
+          if (wasLoggedOut) _cloudLoaded = false;
           _supabaseUser = session.user;
           renderAuthUI();
           // Skip if init is still running — supabaseInit handles the first load
@@ -14953,6 +14975,7 @@ async function supabaseLogin() {
   const dbl = getSbClient();
   if (!dbl) { toast('Supabase não carregado'); return; }
   try {
+    try { localStorage.setItem(LOGIN_NOVO_KEY, '1'); sessionStorage.removeItem(TROCA_KEY); } catch (e) {}
     await dbl.auth.signInWithOAuth({
       provider: 'google',
       options: {
@@ -15034,6 +15057,7 @@ function _setSyncBase(iso) {
 async function supabaseSave(_retentativa) {
   if (!_supabaseUser) return;
   // Nao se escreve na nuvem sem ter lido a nuvem nesta sessao. Ver o bloco de _cloudLoaded.
+  if (_contaDiferente()) { console.warn('supabaseSave: bloqueado, dados de outra conta'); return; }
   if (!_cloudLoaded) { console.warn('supabaseSave: bloqueado, nuvem nao lida nesta sessao'); _logSync('bloqueado', 'nuvem n\u00e3o lida'); return; }
   if (_conflitoNuvem) { console.warn('supabaseSave: bloqueado, conflito pendente'); _logSync('bloqueado', 'conflito pendente'); return; }
   try {
@@ -15149,6 +15173,123 @@ async function supabaseSave(_retentativa) {
   }
 }
 
+// ═══ DE QUEM SÃO OS DADOS DESTE APARELHO (v0.9.2.89) ═══
+// Sair da conta deixa os dados no aparelho (o app funciona sem login). Entrar em seguida com OUTRA
+// conta tratava esses dados como se fossem dela: conta vazia recebia uma cópia, conta com treinos
+// recebia a mistura das duas. O state passa a dizer de que conta é (`_dono`, só neste aparelho).
+// Conta diferente: os dados da anterior saem da tela, sem passar para a nova. Eles continuam na nuvem
+// da conta deles; se houver algo ainda não enviado, pergunta antes e baixa em arquivo.
+var _donoEstado = null;
+var LOGIN_NOVO_KEY = 'treino_login_novo';      // o login recarrega a página; isto diz que acabou de acontecer
+var TROCA_KEY = 'treino_troca_conta';          // trava contra recarregar em laço
+var _POR_CONTA = ['anthropic_api_key', 'token_usage'];
+
+function _contaDiferente() { return !!(_supabaseUser && _donoEstado && _donoEstado !== _supabaseUser.id); }
+
+// Aparelho que já sincronizava antes desta versão não tem `_dono`. Depois de um login novo, a conta é a
+// mesma se a nuvem dela está na versão que este aparelho viu, ou se há algum registro em comum.
+function _mesmaContaPeloConteudo(linha) {
+  if (!linha || !linha.state) return false;
+  if (linha.updated_at && new Date(linha.updated_at).getTime() === new Date(state._syncBase).getTime()) return true;
+  var nuv = linha.state;
+  if (typeof nuv === 'string') { try { nuv = JSON.parse(nuv); } catch (e) { return false; } }
+  return ['history', 'bikeHistory', 'cardioHistory', 'bioimpedancia'].some(function(k) {
+    var ids = _idsDe(nuv[k]);
+    return (state[k] || []).some(function(r) { return r && r.id && ids[r.id]; });
+  });
+}
+
+// true: os dados deste aparelho são da conta que entrou, pode seguir.
+function _conferirConta(linha) {
+  var id = _supabaseUser.id, loginNovo = false;
+  try { loginNovo = localStorage.getItem(LOGIN_NOVO_KEY) === '1'; } catch (e) {}
+  var outra = _donoEstado ? _donoEstado !== id : (loginNovo && !!state._syncBase && !_mesmaContaPeloConteudo(linha));
+  if (!outra) {
+    try { localStorage.removeItem(LOGIN_NOVO_KEY); sessionStorage.removeItem(TROCA_KEY); } catch (e) {}
+    if (_donoEstado !== id) { _donoEstado = id; saveState(true); }
+    return true;
+  }
+  if (!_donoEstado) _donoEstado = 'anterior';   // a partir daqui nada sobe até resolver
+  var naoEnviado = state._syncBase
+    ? new Date(state._updatedAt || 0).getTime() > new Date(state._syncBase).getTime()
+    : !_semDadosProprios();
+  if (naoEnviado) _perguntarTrocaDeConta(); else _trocarConta(false);
+  return false;
+}
+
+function _perguntarTrocaDeConta() {
+  var m = document.getElementById('modal');
+  if (m.classList.contains('open')) { setTimeout(function() { if (_contaDiferente()) _perguntarTrocaDeConta(); }, 1000); return; }
+  document.getElementById('modal-title').textContent = 'OUTRA CONTA';
+  document.getElementById('modal-body').innerHTML =
+    '<div style="display:flex;flex-direction:column;gap:12px;font-size:13px;line-height:1.55;color:var(--text)">' +
+      '<div>Os dados deste aparelho são de outra conta e têm alterações que ainda não foram para a nuvem.</div>' +
+      '<div><b>CONTINUAR</b> baixa esses dados num arquivo e abre a conta <b style="overflow-wrap:anywhere">' + escHtml(_supabaseUser.email || '') + '</b>.</div>' +
+      '<div><b>SAIR</b> desfaz o login e deixa tudo como estava.</div>' +
+    '</div>';
+  var cb = document.getElementById('modal-confirm');
+  cb.style.display = ''; cb.textContent = 'CONTINUAR';
+  cb.onclick = modalCallback = function() { closeModal(); _trocarConta(true); };
+  var cc = document.querySelector('#modal .modal-actions .modal-btn:not(.confirm)');
+  if (cc) { cc.textContent = 'SAIR'; cc.onclick = function() { closeModal(); _desfazerLogin(); }; }
+  m.classList.add('open');
+}
+
+function _desfazerLogin() {
+  if (_donoEstado === 'anterior') { _donoEstado = null; delete state._dono; saveState(true); }
+  try { localStorage.removeItem(LOGIN_NOVO_KEY); } catch (e) {}
+  var dbs = getSbClient();
+  if (dbs) dbs.auth.signOut().catch(function() {});
+  _supabaseUser = null;
+  _cloudLoaded = false;
+  renderAuthUI();
+}
+
+// A chave da IA e o consumo são de quem os cadastrou: ficam guardados com a conta e voltam com ela.
+function _trocarGuardados(de, para) {
+  _POR_CONTA.forEach(function(k) {
+    var v = localStorage.getItem(k);
+    if (v !== null) localStorage.setItem(k + ':' + de, v);
+    var novo = localStorage.getItem(k + ':' + para);
+    if (novo !== null) { localStorage.setItem(k, novo); localStorage.removeItem(k + ':' + para); }
+    else localStorage.removeItem(k);
+  });
+}
+
+// Zera o aparelho e recarrega: a abertura seguinte é a de um aparelho novo nesta conta, e nada da
+// anterior sobra na memória (desfazer, conversa, rascunhos).
+function _trocarConta(baixar) {
+  var id = _supabaseUser.id, feito = false;
+  try {
+    if (sessionStorage.getItem(TROCA_KEY) === id) { toast('Não consegui trocar de conta neste aparelho'); return; }
+  } catch (e) {}
+  if (baixar) _baixarJSON(state, 'treino-outra-conta-' + _carimboArquivo(state._updatedAt) + '.json');
+  if (_syncTimeout) { clearTimeout(_syncTimeout); _syncTimeout = null; }
+  try {
+    _trocarGuardados(_donoEstado, id);
+    localStorage.removeItem(SYNC_BASE_KEY);
+    localStorage.removeItem(LOGIN_NOVO_KEY);
+    sessionStorage.setItem(TROCA_KEY, id);
+  } catch (e) { console.warn('troca de conta:', e); }
+  _donoEstado = id;
+  state = loadState();
+  state.perfil = JSON.parse(JSON.stringify(DEFAULT_PERFIL));
+  undoStack = [];
+  saveState(true);
+  // Recarrega só depois de o IndexedDB confirmar: é dele que a abertura lê, e sair antes traria de
+  // volta os dados da outra conta.
+  var recarregar = function() { if (feito) return; feito = true; location.reload(); };
+  setTimeout(recarregar, 4000);
+  openDB(function(db) {
+    if (!db) { setTimeout(recarregar, baixar ? 1200 : 0); return; }
+    try {
+      var tx = db.transaction(DB_STORE, 'readwrite');
+      tx.objectStore(DB_STORE).put(JSON.stringify(state), DB_KEY);
+      tx.oncomplete = function() { setTimeout(recarregar, baixar ? 1200 : 0); };   // tempo para o arquivo sair
+    } catch (e) { setTimeout(recarregar, 1200); }
+  });
+}
+
 async function supabaseLoad() {
   if (!_supabaseUser) { _supabaseLoadComplete = true; return; }
   try {
@@ -15164,6 +15305,8 @@ async function supabaseLoad() {
       _supabaseLoadComplete = true;
       return;
     }
+    // Antes de qualquer coisa: os dados deste aparelho são desta conta? (v0.9.2.89)
+    if (!_conferirConta(data && data[0])) { _cloudLoaded = false; _supabaseLoadComplete = true; return; }
     // Zero linhas e uma leitura BEM-SUCEDIDA (conta nova), nao uma falha — marca _cloudLoaded
     // antes do supabaseSave, senao o proprio guard barraria o primeiro envio.
     if (!data || data.length === 0 || !data[0].state) {
@@ -15292,6 +15435,7 @@ async function supabaseRepullSeVisivel() {
   if (document.hidden) return;
   if (!_supabaseUser || !_supabaseLoadComplete) return;
   if (_repullEmAndamento) return;
+  if (_contaDiferente()) return; // esperando a decisão sobre a outra conta
   if (_syncTimeout) return; // edição local ainda não subiu — deixa o upload acontecer antes
   _repullEmAndamento = true;
   var antes = state._updatedAt || null;
@@ -15611,6 +15755,7 @@ function _syncEstado() {
 
 async function abrirSincronizacao() {
   if (!_supabaseUser) { toast('Fa\u00e7a login para sincronizar'); return; }
+  if (_contaDiferente()) { _perguntarTrocaDeConta(); return; }
 
   // Abre JA, com o que e local. Na v0.9.1.38 a montagem do painel inteira vinha DEPOIS do
   // await da leitura da nuvem: sem rede o select falhava, caia no catch, e o modal simplesmente
@@ -15965,6 +16110,7 @@ function stripUIFields(o) {
   UI_FIELDS.forEach(function(f) { delete o[f]; });
   CAMPOS_ABANDONADOS.forEach(function(f) { delete o[f]; });
   delete o._syncBase;   // ancora: metadado de aparelho, nunca viaja
+  delete o._dono;       // de que conta são os dados deste aparelho (v0.9.2.89): idem
   return o;
 }
 
@@ -16574,6 +16720,7 @@ function saveState(fromCloud, undoLabel) {
     if (_mudou) state._updatedAt = new Date().toISOString();
   }
 
+  if (_donoEstado) state._dono = _donoEstado;   // sobrevive a download, mescla, importação e desfazer
   var json = JSON.stringify(state);
   try { localStorage.setItem(STORAGE_KEY, json); } catch(e) {}
   openDB(function(db) {
@@ -16767,6 +16914,7 @@ document.addEventListener('keydown', e => {
 
 // ─────────────────────────── INIT ───────────────────────────
 loadPersistedState(function() {
+  _donoEstado = state._dono || null;
   if (!state.perfil) state.perfil = Object.assign({}, DEFAULT_PERFIL);
   // Migração: planMode removido — zerar em todas as séries
   state.series.forEach(function(s) { if (s.planMode) { s.planMode = false; } });
