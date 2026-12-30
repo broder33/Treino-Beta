@@ -13,6 +13,72 @@
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js"></script>
 <script>
+// ═══ REGISTRO DE ERROS (v0.9.2.85) ═══
+// No celular não há console: um erro não tratado sumia sem deixar rastro. Aqui ele é anotado e aparece
+// em "últimos eventos", no painel de sincronização, junto com o diário que já existia.
+// Mora numa chave própria do localStorage, fora do state, por três motivos: é gravado na hora (o _syncLog
+// só vai para o disco na próxima gravação do app, e um erro na abertura se perderia); não grava um state
+// que o erro pode ter deixado pela metade; e não carimba nem sobe nada. Só existe neste aparelho.
+// Fica no primeiro script da página para pegar também erro na leitura do script principal.
+var ERROS_KEY = 'treino_erros_v1';
+var ERROS_MAX = 5;
+var _errosNestaAbertura = 0;
+
+function _lerErros() {
+  try {
+    var l = JSON.parse(localStorage.getItem(ERROS_KEY) || '[]');
+    return Array.isArray(l) ? l.filter(function(r) { return r && r.ts; }) : [];
+  } catch(e) { return []; }
+}
+
+// "renderX < abrirY :1234" — até 3 funções da pilha (Chrome: "at nome (url:1:2)"; Safari e Firefox:
+// "nome@url:1:2") e a linha do index.html, que só faz sentido junto com a versão.
+function _ondeErro(pilha, linha) {
+  var nomes = [], m;
+  String(pilha || '').split('\n').forEach(function(l) {
+    if (!(m = l.match(/^\s*at (?:async )?([\w$.<>]+)(?: \[as [^\]]+\])? \(.*?:(\d+):\d+\)/) ||
+              l.match(/^([\w$.<>/]+)@.*?:(\d+):\d+/))) {
+      m = l.match(/^\s*at .*?:(\d+):\d+\)?$/) || l.match(/^@?.*?:(\d+):\d+$/);
+      if (m && !linha) linha = m[1];
+      return;
+    }
+    if (!linha) linha = m[2];
+    if (nomes.length < 3) nomes.push(m[1].replace(/^(HTML\w+|Object|Window)\./, ''));
+  });
+  return nomes.join(' < ') + (linha ? (nomes.length ? ' ' : '') + ':' + linha : '');
+}
+
+function _registrarErro(msg, pilha, linha) {
+  try {
+    if (_errosNestaAbertura >= 50) return;   // erro em laço: não fica gravando sem parar
+    _errosNestaAbertura++;
+    msg = String(msg || 'erro sem mensagem').replace(/\s+/g, ' ').replace(/^Uncaught (\(in promise\) )?/, '')
+      .replace(/sk-ant-[\w-]+/g, '[chave]').replace(/eyJ[\w-]+\.[\w.-]+/g, '[sess\u00e3o]').slice(0, 160);
+    var el = document.querySelector('.header-version');
+    var versao = el ? el.textContent.trim() : '';
+    var onde = _ondeErro(pilha, linha), lista = _lerErros(), agora = new Date().toISOString();
+    var igual = lista.filter(function(r) { return r.msg === msg && r.onde === onde && r.versao === versao; })[0];
+    if (igual) {
+      igual.n = (igual.n || 1) + 1; igual.ts = agora;
+      lista.splice(lista.indexOf(igual), 1); lista.unshift(igual);
+    } else lista.unshift({ ts: agora, versao: versao, msg: msg, onde: onde, n: 1 });
+    localStorage.setItem(ERROS_KEY, JSON.stringify(lista.slice(0, ERROS_MAX)));
+  } catch(e) {}
+}
+
+window.addEventListener('error', function(ev) {
+  // Extensão do navegador não é erro do app; ResizeObserver é aviso inofensivo do Chrome.
+  if (/^(chrome|moz|safari-web)-extension:/.test(ev.filename || '') || /ResizeObserver loop/.test(ev.message || '')) return;
+  _registrarErro(ev.message, ev.error && ev.error.stack, ev.lineno);
+});
+window.addEventListener('unhandledrejection', function(ev) {
+  var r = ev.reason, pilha = (r && r.stack) || '';
+  if (/(chrome|moz|safari-web)-extension:/.test(pilha)) return;
+  // Pedido cancelado pela pessoa, ou falta de internet: não são defeito do app.
+  if ((r && r.name === 'AbortError') || navigator.onLine === false) return;
+  _registrarErro((r && r.message) || (typeof r === 'string' ? r : '') || 'promessa rejeitada', pilha);
+});
+
 // Dentro do Claude a rede externa é bloqueada: sem Supabase (sem login e sem sincronização).
 if (window.supabase && !window.claude) window._supabaseCreateClient = window.supabase.createClient;
 // ═══ PONTE PARA O CLAUDE (v0.9.2.65) ═══
@@ -1192,7 +1258,7 @@ var _HOST_CLAUDE = !!(window.claude && typeof window.claude.use === 'function');
   <div class="header-brand">
     <div class="logo">TREINO</div>
     <div class="header-meta">
-      <span class="header-version">v0.9.2.84</span>
+      <span class="header-version">v0.9.2.85</span>
       <span id="dbStamp" title="Última atualização dos dados">⟳ —</span>
     </div>
   </div>
@@ -15416,9 +15482,16 @@ async function _resolverConflito(lado) {
 // Bloco de diario montado para o painel 1. Vazio devolve string vazia — nao ocupa espaco
 // dizendo que nao ha nada a dizer.
 function _syncLogHTML() {
-  var reg = Array.isArray(state._syncLog) ? state._syncLog : [];
+  var reg = Array.isArray(state._syncLog) ? state._syncLog.slice() : [];
+  // Erros do app (v0.9.2.85): ficam na chave própria e entram aqui só para exibir, em ordem de hora.
+  _lerErros().forEach(function(r) {
+    reg.push({ ts: r.ts, tipo: 'erro', n: r.n,
+      detalhe: fmtStamp(r.ts).slice(0, 5) + (r.versao ? ' ' + r.versao : '') + ' \u00b7 ' + r.msg + (r.onde ? ' \u00b7 ' + r.onde : '') });
+  });
+  reg.sort(function(a, b) { return String(b.ts).localeCompare(String(a.ts)); });
   if (!reg.length) return '';
   var cores = {
+    'erro': 'var(--accent2)',
     'enviado': 'var(--accent)',
     'baixado': 'var(--accent3)',
     'descida manual': 'var(--accent3)',
