@@ -1019,8 +1019,23 @@ var _HOST_CLAUDE = !!(window.claude && typeof window.claude.use === 'function');
     flex-shrink: 0;
   }
   .tipo-treino { background: rgba(232,255,60,.1); color: var(--accent); }  .tipo-bike { background: rgba(91,143,255,.12); color: var(--bike-chuva); }  .tipo-cardio { background: rgba(60,170,255,.12); color: var(--accent3); }
-  /* Em telas de até 370px o nome mais longo (CAMINHADA) não cabia ao lado da etiqueta e dos botões. */
-  @media (max-width: 370px) { .agenda-dia.cardio-dia .agenda-dia-head { gap: 8px; } .tipo-cardio { letter-spacing: 1px; padding: 3px 8px; } }  .dia-perdido-menu { display: none; flex-direction: column; gap: 4px; padding: 8px; background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 50; box-shadow: 0 4px 16px rgba(0,0,0,.4); }
+  /* CARTÕES DO FEED NO CELULAR (v0.9.2.86). Data, nome, etiqueta e botões numa linha só deixavam 62px para o
+     nome e os dados em 360px: um pedal chegava a 313px de altura e os botões encostavam na borda ou passavam dela.
+     Aqui viram duas linhas: data + etiqueta em cima; nome e dados + botões (maiores, para o dedo) embaixo.
+     Só o arranjo muda; o HTML é o mesmo. O cartão PRÓXIMO TREINO (.hoje) tem montagem própria e fica de fora.
+     O !important vence o gap que está no style do span dos botões. */
+  @media (max-width: 480px) {
+    .agenda-dia:not(.hoje) > .agenda-dia-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; padding: 12px 14px; align-items: end; }
+    .agenda-dia:not(.hoje) .agenda-dia-label { display: flex; align-items: baseline; gap: 8px; align-self: center; }
+    .agenda-dia:not(.hoje) .agenda-dia-label br { display: none; }
+    .agenda-dia:not(.hoje) .agenda-dia-tipo { grid-column: 2; grid-row: 1; justify-self: end; }
+    .agenda-dia:not(.hoje) .agenda-dia-serie { grid-column: 1; grid-row: 2; align-self: start; line-height: 1.15; overflow-wrap: anywhere; }
+    .agenda-dia:not(.hoje) .agenda-dia-serie > span { display: block; line-height: 1.5; margin-top: 3px; }
+    .agenda-dia:not(.hoje) .agenda-dia-serie > br { display: none; }
+    .agenda-dia:not(.hoje) > .agenda-dia-head > span:last-child { grid-column: 2; grid-row: 2; gap: 6px !important; }
+    .agenda-dia:not(.hoje) .ex-action-btn { min-width: 38px; min-height: 34px; }
+  }
+  .dia-perdido-menu { display: none; flex-direction: column; gap: 4px; padding: 8px; background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 50; box-shadow: 0 4px 16px rgba(0,0,0,.4); }
   .dia-perdido-menu.open { display: flex; }  .agenda-action-btn {
     font-family: 'DM Mono', monospace;
     font-size: 10px;
@@ -1258,7 +1273,7 @@ var _HOST_CLAUDE = !!(window.claude && typeof window.claude.use === 'function');
   <div class="header-brand">
     <div class="logo">TREINO</div>
     <div class="header-meta">
-      <span class="header-version">v0.9.2.85</span>
+      <span class="header-version">v0.9.2.86</span>
       <span id="dbStamp" title="Última atualização dos dados">⟳ —</span>
     </div>
   </div>
