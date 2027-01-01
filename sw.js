@@ -1,4 +1,4 @@
-const CACHE_NAME = 'treino-v658';
+const CACHE_NAME = 'treino-v663';
 // Cache próprio das ilustrações (ex/*.webp): fica fora da troca de versão, para não baixar
 // tudo de novo a cada atualização do app. Se um desenho mudar, trocar o sufixo -v1.
 // v2 (v0.9.2.68): desenhos trocados (agachamentos, rosca inversa) e o de tríceps nas paralelas,
@@ -56,6 +56,7 @@ self.addEventListener('activate', function(event) {
 self.addEventListener('fetch', function(event) {
   if (event.request.url.includes('api.anthropic.com')) return;
   if (event.request.url.includes('supabase.co')) return;
+  if (event.request.url.includes('intervals.icu')) return;   // pedais do GPS: dado pessoal, nunca vai para o cache
   if (event.request.url.includes('fonts.gstatic.com')) return;
   if (event.request.url.includes('unpkg.com')) return;
   if (event.request.url === LIB_SUPABASE) {
