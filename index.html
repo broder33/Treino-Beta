@@ -1275,7 +1275,7 @@ var _HOST_CLAUDE = !!(window.claude && typeof window.claude.use === 'function');
   <div class="header-brand">
     <div class="logo">TREINO</div>
     <div class="header-meta">
-      <span class="header-version">v0.9.2.96</span>
+      <span class="header-version">v0.9.2.97</span>
       <span id="dbStamp" title="Última atualização dos dados">⟳ —</span>
     </div>
   </div>
@@ -4382,7 +4382,8 @@ function _ofereceOdometro(rideId) {
 
 // ═══ PEDAIS DO GPS (v0.9.2.93) ═══
 // O GEOID manda os pedais ao OneLapFit, que repassa ao Intervals.icu; o app lê de lá com a chave da
-// própria pessoa (só neste aparelho, nunca no estado nem na nuvem). O Intervals.icu recalcula o tempo
+// própria pessoa. Desde a v0.9.2.97 a chave acompanha a conta (`state.gpsConta`), para valer em todos os
+// aparelhos dela, e nunca sai em arquivo (EXPORTAR e cópias de conflito). O Intervals.icu recalcula o tempo
 // em movimento, então os números saem do ARQUIVO ORIGINAL do ciclocomputador (FIT), não da tela dele:
 // se o arquivo não puder ser lido, nada é registrado.
 // O registro nasce com id derivado da atividade (`gps_<id>`): dois aparelhos que registrem o mesmo
@@ -4393,7 +4394,23 @@ var _GPS_DIAS = 60;
 var _GPS_TIPOS = ['Ride', 'GravelRide', 'MountainBikeRide', 'TrackRide', 'Cyclocross', 'EBikeRide', 'EMountainBikeRide'];
 var _gps = { lista: [], em: 0, erro: '', buscando: false, depois: {}, fit: {} };
 
-function _gpsChave() { try { return localStorage.getItem(GPS_KEY) || ''; } catch (e) { return ''; } }
+function _gpsChave() {
+  if (state.gpsConta) return state.gpsConta.chave || '';
+  try { return localStorage.getItem(GPS_KEY) || ''; } catch (e) { return ''; }   // gravada pela v0.9.2.96, ainda não adotada
+}
+// `chave` vazia = desconectado, e também sincroniza: vale o que foi feito por último em qualquer aparelho.
+function _gpsGuardar(chave) {
+  state.gpsConta = { chave: chave, em: new Date().toISOString() };
+  try { localStorage.removeItem(GPS_KEY); } catch (e) {}
+  saveState();
+}
+// Chave colada na v0.9.2.96: passa para a conta, a não ser que a conta já tenha uma decisão.
+function _gpsAdotar() {
+  var l = ''; try { l = localStorage.getItem(GPS_KEY) || ''; } catch (e) {}
+  if (!l) return;
+  if (!state.gpsConta) _gpsGuardar(l); else { try { localStorage.removeItem(GPS_KEY); } catch (e) {} }
+}
+function _semChaveGps(o) { var c = Object.assign({}, o || {}); delete c.gpsConta; return c; }
 function _gpsErro(msg) { var e = new Error(msg); e.gps = true; return e; }
 async function _gpsPedir(caminho, chave) {
   var r;
@@ -4596,7 +4613,7 @@ async function _gpsConectar() {
   var bt = document.getElementById('gps-conectar'); if (bt) { bt.textContent = 'CONFERINDO…'; bt.disabled = true; }
   try {
     _gps.lista = await _gpsListar(chave);
-    localStorage.setItem(GPS_KEY, chave); _gps.em = Date.now(); _gps.erro = ''; _gps.buscando = false; _gps.fit = {}; _gps.depois = {};
+    _gpsGuardar(chave); _gps.em = Date.now(); _gps.erro = ''; _gps.buscando = false; _gps.fit = {}; _gps.depois = {};
     _gpsPintar(); toast('Conectado ao Intervals.icu \u2713'); _gpsOferecer();
   } catch (e) {
     _gps.buscando = false;
@@ -4605,9 +4622,12 @@ async function _gpsConectar() {
   }
 }
 function _gpsDesconectar() {
-  try { localStorage.removeItem(GPS_KEY); } catch (e) {}
+  _trocaModal('DESCONECTAR?', '<p style="font-family:DM Sans,sans-serif;font-size:13px;line-height:1.5;color:var(--text);margin:0 0 14px">O app para de buscar pedais em <b>todos os seus aparelhos</b>. Os já registrados continuam no histórico. Para voltar, é só colar a chave de novo.</p>' + _trocaBotao('_gpsDesconectarAplicar()', 'DESCONECTAR'));
+}
+function _gpsDesconectarAplicar() {
+  _gpsGuardar('');
   _gps = { lista: [], em: 0, erro: '', buscando: false, depois: {}, fit: {} };
-  _gpsPintar(); toast('Desconectado. Os pedais já registrados continuam aqui.');
+  closeModal(); _gpsPintar(); toast('Desconectado. Os pedais já registrados continuam aqui.');
 }
 function _gpsAjuda() {
   var el = document.getElementById('gps-ajuda'); if (el) el.style.display = el.style.display === 'none' ? 'block' : 'none';
@@ -4622,7 +4642,7 @@ function _gpsCorpoHTML() {
     '<label style="' + rot + '">CHAVE DO INTERVALS.ICU</label>' +
     '<input id="gps-chave" type="password" autocomplete="off" placeholder="cole a chave aqui" style="display:block;width:100%;box-sizing:border-box;margin:4px 0 10px;padding:10px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-family:DM Mono,monospace;font-size:12px">' +
     '<button id="gps-conectar" onclick="_gpsConectar()" style="display:block;width:100%;font-family:DM Mono,monospace;font-size:11px;letter-spacing:1px;padding:11px;border-radius:8px;border:none;background:var(--accent);color:#000;cursor:pointer">CONECTAR</button>' +
-    '<div style="' + mini + ';margin-top:10px">A chave fica só neste aparelho. <span onclick="_gpsAjuda()" style="color:var(--accent);text-decoration:underline;cursor:pointer">Onde encontro?</span></div>' +
+    '<div style="' + mini + ';margin-top:10px">A chave fica na sua conta e vale em todos os seus aparelhos. Ela não sai no EXPORTAR. <span onclick="_gpsAjuda()" style="color:var(--accent);text-decoration:underline;cursor:pointer">Onde encontro?</span></div>' +
     '<div id="gps-ajuda" style="display:none;' + mini + ';margin-top:8px">No site <a href="https://intervals.icu/settings" target="_blank" rel="noopener" style="color:var(--accent)">intervals.icu</a>, entre em Configurações e desça quase até o fim da página, na parte de chave de API. Copie a chave e cole aqui.</div>';
   var pend = _gpsPendentes(), ign = _gps.lista.filter(function(a) { return _gpsIgnorado(a) && !_gpsJaTem(a); });
   var quando = function(t) { var d = new Date(t); return (_diaLocal(d) === _diaLocal(new Date()) ? 'hoje' : d.toLocaleDateString('pt-BR')) + ', ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); };
@@ -4642,10 +4662,11 @@ function _gpsCartaoHTML() {
 // Ao abrir o app e ao voltar para ele (no máximo a cada 10 min), depois que os dados da nuvem chegaram.
 function _gpsPronto() { return _initCompleted && (!_supabaseUser || _cloudLoaded) && !_conflitoNuvem; }
 function _gpsAuto(tentativa) {
-  if (_HOST_CLAUDE || !_gpsChave() || !_moduloBike() || document.visibilityState !== 'visible') return;
+  if (_HOST_CLAUDE || !_moduloBike() || document.visibilityState !== 'visible') return;
   if (_gps.em && Date.now() - _gps.em < 600000) return;
   if (!_gpsPronto()) { if ((tentativa || 0) < 30) setTimeout(function() { _gpsAuto((tentativa || 0) + 1); }, 2000); return; }
-  _gpsBuscar(false);
+  _gpsAdotar();
+  if (_gpsChave()) _gpsBuscar(false);   // só aqui: em aparelho novo, a chave chega junto com os dados da nuvem
 }
 document.addEventListener('visibilitychange', function() { if (document.visibilityState === 'visible') _gpsAuto(0); });
 window.addEventListener('load', function() { setTimeout(function() { _gpsAuto(0); }, 1500); });
@@ -15689,7 +15710,9 @@ function resetData() {
     { label: '⚠️ ATENÇÃO: Esta ação apaga todos os seus exercícios, histórico e perfil. Esta ação não pode ser desfeita.', key: '_', type: 'hidden', placeholder: '' }
   ], function() {
     var ancora = state._syncBase;   // sem ela, o envio do estado zerado viraria conflito (v0.9.2.89)
+    var gps = state.gpsConta;
     state = JSON.parse(JSON.stringify(DEFAULT_DATA));
+    if (gps) state.gpsConta = gps;   // como a chave da IA: o RESET apaga treinos, não conexões
     state._version = DATA_VERSION;
     if (ancora) state._syncBase = ancora;
     localStorage.removeItem(STORAGE_KEY);
@@ -16346,7 +16369,7 @@ var _syncPainelAtivo = false;   // o painel 1 esta na tela? (a leitura demora at
 // — sem carimbo por item nao ha como fundir sem inventar, e inventar aqui e como perder.
 
 function _baixarJSON(obj, nome) {
-  var blob = new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' });
+  var blob = new Blob([JSON.stringify(_semChaveGps(obj), null, 2)], { type: 'application/json' });
   var url = URL.createObjectURL(blob);
   var a = document.createElement('a');
   a.href = url; a.download = nome;
@@ -16885,7 +16908,9 @@ function pushUndo(label) {
 function undoAction() {
   if (!undoStack.length) return;
   var entry = undoStack.pop();
+  var gps = state.gpsConta;   // desfazer um treino não conecta nem desconecta o GPS
   state = entry.snapshot;
+  if (gps) state.gpsConta = gps; else delete state.gpsConta;
   saveState(false, false); // restore: save without pushing new undo entry
   render();
   loadPerfil && loadPerfil();
@@ -17452,7 +17477,7 @@ function _mesclarEstados(preferido, outro, base) {
   Object.keys(A).concat(Object.keys(B)).forEach(function(k) {
     if (vistos[k]) return;
     vistos[k] = true;
-    if (['history', 'bikeHistory', 'bioimpedancia', 'cardioHistory', 'series', 'bikeOdo', '_removidos', '_updatedAt', '_syncBase'].indexOf(k) >= 0) return;
+    if (['history', 'bikeHistory', 'bioimpedancia', 'cardioHistory', 'series', 'bikeOdo', 'gpsConta', '_removidos', '_updatedAt', '_syncBase'].indexOf(k) >= 0) return;
     var va = A[k], vb = B[k];
     if (_assinatura(va) === _assinatura(vb)) return;
     if (k.indexOf('_migracao') === 0) { m[k] = va || vb; return; }
@@ -17473,6 +17498,10 @@ function _mesclarEstados(preferido, outro, base) {
     }
     if (pend.indexOf(rot) < 0) pend.push(rot);
   });
+
+  // Chave do GPS: vale a última decisão (colar ou desconectar), sem pergunta e sem aparecer em tela.
+  var ga = A.gpsConta, gb = B.gpsConta, gps = !ga ? gb : !gb ? ga : (String(gb.em) > String(ga.em) ? gb : ga);
+  if (gps) m.gpsConta = JSON.parse(JSON.stringify(gps)); else delete m.gpsConta;
 
   return { estado: m, pendencias: pend, novos: novos, detalhes: detalhes };
 }
@@ -17650,7 +17679,9 @@ function _aplicarImportacao(imported, finalStamp) {
   var uiLocal = capturarUIFields();
   var syncBaseLocal = state._syncBase;
 
+  var gps = state.gpsConta;
   state = JSON.parse(JSON.stringify(imported));
+  if (gps) state.gpsConta = gps; else delete state.gpsConta;   // a chave não vem de arquivo
   stripUIFields(state);   // remove campos de tela e _syncBase vindos do arquivo
   if (!state.series) state.series = loadState().series;
   if (!state.history) state.history = [];
@@ -17760,7 +17791,7 @@ function importData() {
 
 
 function exportData() {
-  const json = JSON.stringify(state, null, 2);
+  const json = JSON.stringify(_semChaveGps(state), null, 2);
   const blob = new Blob([json], {type:'application/json'});
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
